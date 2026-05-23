@@ -1,0 +1,1839 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SMID — Social Media Intelligence Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,400;0,500;1,400&family=Syne:wght@400;500;600;700;800&family=DM+Sans:ital,wght@0,300;0,400;0,500;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" crossorigin="anonymous">
+
+<!-- =====================================================================
+     ⚙️  KONFIGURASI — ISI SEBELUM DEPLOY
+     =====================================================================
+     1. Firebase: https://console.firebase.google.com → New Project →
+        Web App → copy config ke FIREBASE_CONFIG di bawah
+     2. Claude API Key: https://console.anthropic.com → API Keys →
+        paste ke CLAUDE_API_KEY (ATAU isi di Settings dashboard)
+     3. Social Media APIs: isi di bagian SOCIAL_API_CONFIG
+     ===================================================================== -->
+
+<script>
+// ============================================================
+// 🔧 KONFIGURASI — EDIT BAGIAN INI
+// ============================================================
+const APP_CONFIG = {
+
+  // --- FIREBASE (Auth + Database) ---
+  // Dapatkan dari: Firebase Console → Project Settings → Your apps → Web
+  firebase: {
+    apiKey: "GANTI_DENGAN_FIREBASE_API_KEY",
+    authDomain: "GANTI_DENGAN_PROJECT_ID.firebaseapp.com",
+    projectId: "GANTI_DENGAN_PROJECT_ID",
+    storageBucket: "GANTI_DENGAN_PROJECT_ID.appspot.com",
+    messagingSenderId: "GANTI_DENGAN_SENDER_ID",
+    appId: "GANTI_DENGAN_APP_ID"
+  },
+
+  // --- CLAUDE AI API KEY ---
+  // Dapatkan dari: https://console.anthropic.com/api-keys
+  // Bisa juga diisi di Settings → AI Configuration dalam dashboard
+  claudeApiKey: localStorage.getItem('smid_claude_key') || "",
+
+  // --- SOCIAL MEDIA API ---
+  // Instagram Basic Display API: https://developers.facebook.com/apps/
+  // TikTok for Developers: https://developers.tiktok.com/
+  // YouTube Data API v3: https://console.cloud.google.com/
+  social: {
+    instagramToken: localStorage.getItem('smid_ig_token') || "",
+    facebookToken:  localStorage.getItem('smid_fb_token') || "",
+    youtubeApiKey:  localStorage.getItem('smid_yt_key') || "",
+    tiktokToken:    localStorage.getItem('smid_tt_token') || "",
+    instagramUserId: localStorage.getItem('smid_ig_userid') || ""
+  }
+};
+
+// Deteksi apakah Firebase sudah dikonfigurasi
+const FIREBASE_CONFIGURED = APP_CONFIG.firebase.apiKey !== "GANTI_DENGAN_FIREBASE_API_KEY";
+const CLAUDE_CONFIGURED   = !!APP_CONFIG.claudeApiKey;
+</script>
+
+<style>
+/* ===================== BASE ===================== */
+:root {
+  --bg:     #080810;
+  --bg2:    #0f0f1a;
+  --bg3:    #161625;
+  --bg4:    #1e1e30;
+  --surf:   #1a1a2e;
+  --brd:    rgba(255,255,255,0.06);
+  --brd2:   rgba(255,255,255,0.11);
+  --acc:    #6c63ff;
+  --acc2:   #9d97ff;
+  --glow:   rgba(108,99,255,0.22);
+  --txt:    #eeeef8;
+  --txt2:   #8888aa;
+  --txt3:   #44445a;
+  --green:  #1fd490;
+  --red:    #ff4d6d;
+  --yellow: #ffd166;
+  --ig: #e1306c; --fb: #1877f2; --yt: #ff0000; --tt: #c0c0d0;
+  --font-d: 'Syne', sans-serif;
+  --font-b: 'DM Sans', sans-serif;
+  --font-m: 'DM Mono', monospace;
+  --r:  12px;
+  --rs: 8px;
+  --sw: 230px;
+}
+*, *::before, *::after { box-sizing:border-box; margin:0; padding:0; }
+html { font-size:14px; }
+body { font-family:var(--font-b); background:var(--bg); color:var(--txt); min-height:100vh; overflow-x:hidden; }
+a { text-decoration:none; color:inherit; }
+button { cursor:pointer; font-family:var(--font-b); }
+input, select, textarea { font-family:var(--font-b); }
+::-webkit-scrollbar { width:5px; height:5px; }
+::-webkit-scrollbar-track { background:transparent; }
+::-webkit-scrollbar-thumb { background:var(--brd2); border-radius:4px; }
+
+/* ===================== SETUP BANNER ===================== */
+#setup-banner {
+  position:fixed; top:0; left:0; right:0; z-index:9999;
+  background:linear-gradient(90deg,#1a1a10,#262610);
+  border-bottom:1px solid rgba(255,210,66,0.3);
+  padding:10px 20px;
+  display:flex; align-items:center; justify-content:space-between;
+  gap:12px; flex-wrap:wrap;
+}
+#setup-banner.hidden { display:none; }
+.setup-banner-text { font-size:12px; color:var(--yellow); display:flex; align-items:center; gap:8px; }
+.setup-steps { display:flex; gap:8px; flex-wrap:wrap; }
+.setup-step { font-size:11px; padding:4px 10px; border-radius:20px; border:1px solid rgba(255,210,66,0.3); color:#aaa; display:flex; align-items:center; gap:5px; }
+.setup-step.done { border-color:rgba(31,212,144,0.4); color:var(--green); }
+.setup-step.todo { border-color:rgba(255,210,66,0.4); color:var(--yellow); }
+
+/* ===================== LOGIN ===================== */
+.login-page {
+  display:grid; grid-template-columns:1fr 1fr; min-height:100vh;
+}
+.login-left {
+  background:var(--bg2); border-right:1px solid var(--brd);
+  padding:48px; display:flex; align-items:center; position:relative; overflow:hidden;
+}
+.login-left::before {
+  content:''; position:absolute; width:600px; height:600px; border-radius:50%;
+  background:radial-gradient(circle,rgba(108,99,255,.12) 0%,transparent 65%);
+  top:-200px; left:-200px; pointer-events:none;
+}
+.login-left::after {
+  content:''; position:absolute; width:400px; height:400px; border-radius:50%;
+  background:radial-gradient(circle,rgba(31,212,144,.07) 0%,transparent 70%);
+  bottom:-100px; right:-100px; pointer-events:none;
+}
+.login-left-inner { position:relative; z-index:1; max-width:440px; }
+.brand { display:flex; align-items:center; gap:10px; margin-bottom:52px; }
+.brand-dot { width:10px; height:10px; border-radius:50%; background:var(--acc); box-shadow:0 0 14px var(--acc); }
+.brand-name { font-family:var(--font-d); font-weight:800; font-size:18px; letter-spacing:3px; color:var(--acc); }
+.login-headline h1 { font-family:var(--font-d); font-size:44px; font-weight:700; line-height:1.12; margin-bottom:18px; }
+.login-headline h1 em { font-style:normal; color:var(--acc); }
+.login-headline p { font-size:14px; color:var(--txt2); line-height:1.75; margin-bottom:36px; }
+.plat-pills { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:40px; }
+.pill { padding:6px 14px; border-radius:20px; font-size:12px; font-weight:500; display:flex; align-items:center; gap:6px; border:1px solid; }
+.pill-ig { background:rgba(225,48,108,.1); color:var(--ig); border-color:rgba(225,48,108,.25); }
+.pill-fb { background:rgba(24,119,242,.1); color:#5a9df8; border-color:rgba(24,119,242,.25); }
+.pill-tt { background:rgba(192,192,208,.08); color:var(--tt); border-color:rgba(192,192,208,.2); }
+.pill-yt { background:rgba(255,0,0,.1); color:#ff5555; border-color:rgba(255,0,0,.25); }
+.stats-row { display:flex; align-items:center; gap:24px; padding:20px 24px; background:var(--bg3); border:1px solid var(--brd); border-radius:var(--r); }
+.st-item { text-align:center; }
+.st-num { display:block; font-family:var(--font-d); font-size:22px; font-weight:700; color:var(--acc); }
+.st-lbl { font-size:10px; color:var(--txt3); letter-spacing:.5px; text-transform:uppercase; }
+.st-div { width:1px; height:36px; background:var(--brd); }
+.login-right { display:flex; align-items:center; justify-content:center; padding:40px; }
+.login-card { width:100%; max-width:420px; }
+.form-head { margin-bottom:24px; }
+.form-head h2 { font-family:var(--font-d); font-size:26px; font-weight:700; margin-bottom:6px; }
+.form-head p { font-size:13px; color:var(--txt2); }
+.alert { padding:10px 14px; border-radius:var(--rs); font-size:13px; margin-bottom:14px; display:none; }
+.alert.err { background:rgba(255,77,109,.1); border:1px solid rgba(255,77,109,.3); color:var(--red); }
+.alert.ok  { background:rgba(31,212,144,.1); border:1px solid rgba(31,212,144,.3); color:var(--green); }
+.demo-box { background:var(--bg3); border:1px solid var(--brd); border-radius:var(--rs); padding:12px 14px; margin-bottom:20px; }
+.demo-ttl { font-size:10px; color:var(--txt3); text-transform:uppercase; letter-spacing:.5px; margin-bottom:10px; display:flex; align-items:center; gap:6px; }
+.demo-ttl i { color:var(--acc); }
+.demo-row { display:flex; align-items:center; gap:10px; padding:7px 10px; border-radius:6px; cursor:pointer; border:1px solid transparent; transition:all .15s; }
+.demo-row:hover { background:var(--bg4); border-color:var(--brd2); }
+.role-badge { font-size:10px; font-weight:600; padding:2px 8px; border-radius:4px; text-transform:uppercase; letter-spacing:.3px; flex-shrink:0; }
+.role-admin    { background:rgba(108,99,255,.2); color:var(--acc); }
+.role-marketing{ background:rgba(31,212,144,.2); color:var(--green); }
+.role-viewer   { background:rgba(255,209,102,.2); color:var(--yellow); }
+.role-badge.badge-sm { font-size:9px; padding:1px 6px; }
+.demo-cred { font-family:var(--font-m); font-size:11px; color:var(--txt2); }
+.fg { margin-bottom:16px; }
+.fg label { display:block; font-size:11px; font-weight:500; color:var(--txt2); margin-bottom:6px; text-transform:uppercase; letter-spacing:.4px; }
+.iw { position:relative; display:flex; align-items:center; background:var(--bg3); border:1px solid var(--brd2); border-radius:var(--rs); transition:border-color .2s, box-shadow .2s; }
+.iw:focus-within { border-color:var(--acc); box-shadow:0 0 0 3px var(--glow); }
+.iw > i:first-child { position:absolute; left:12px; color:var(--txt3); font-size:13px; pointer-events:none; }
+.iw input, .iw select { flex:1; background:transparent; border:none; outline:none; padding:11px 12px 11px 36px; font-size:13px; color:var(--txt); }
+.iw input::placeholder { color:var(--txt3); }
+.iw .eye-btn { position:absolute; right:10px; background:none; border:none; color:var(--txt3); padding:4px; font-size:13px; transition:color .15s; }
+.iw .eye-btn:hover { color:var(--txt2); }
+.form-row { display:flex; align-items:center; justify-content:space-between; margin-bottom:20px; font-size:12px; }
+.rem { display:flex; align-items:center; gap:7px; color:var(--txt2); cursor:pointer; }
+.rem input { accent-color:var(--acc); }
+.fgot { color:var(--acc); font-size:12px; }
+.fgot:hover { text-decoration:underline; }
+.btn-primary { width:100%; padding:12px; background:var(--acc); color:#fff; border:none; border-radius:var(--rs); font-family:var(--font-d); font-size:14px; font-weight:600; transition:all .2s; letter-spacing:.3px; }
+.btn-primary:hover { background:var(--acc2); transform:translateY(-1px); box-shadow:0 6px 24px var(--glow); }
+.btn-primary:disabled { opacity:.6; cursor:not-allowed; transform:none; }
+.divider { display:flex; align-items:center; gap:12px; color:var(--txt3); font-size:12px; margin:20px 0; }
+.divider::before, .divider::after { content:''; flex:1; height:1px; background:var(--brd); }
+.social-btns { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:18px; }
+.btn-social { padding:10px; border-radius:var(--rs); font-size:13px; font-weight:500; display:flex; align-items:center; justify-content:center; gap:8px; transition:all .2s; border:1px solid var(--brd2); background:var(--bg3); color:var(--txt); }
+.btn-social:hover { border-color:var(--acc); color:var(--acc); }
+.reg-link { text-align:center; font-size:13px; color:var(--txt2); }
+.reg-link a { color:var(--acc); }
+.reg-link a:hover { text-decoration:underline; }
+
+/* ===================== MODAL ===================== */
+.modal-backdrop { position:fixed; inset:0; background:rgba(0,0,0,.75); backdrop-filter:blur(6px); z-index:800; display:none; align-items:center; justify-content:center; }
+.modal-backdrop.open { display:flex; }
+.modal-box { background:var(--bg2); border:1px solid var(--brd2); border-radius:var(--r); padding:28px; width:420px; max-width:95vw; animation:slideUp .2s ease; }
+.modal-box.wide { width:520px; }
+@keyframes slideUp { from{opacity:0;transform:translateY(16px)} to{opacity:1;transform:translateY(0)} }
+.modal-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:20px; }
+.modal-head h3 { font-family:var(--font-d); font-size:18px; font-weight:700; }
+.modal-close { background:none; border:none; color:var(--txt2); font-size:18px; padding:4px; transition:color .15s; }
+.modal-close:hover { color:var(--txt); }
+.modal-sub { font-size:13px; color:var(--txt2); margin-bottom:18px; line-height:1.6; }
+
+/* ===================== DASHBOARD ===================== */
+#app { display:none; }
+.layout { display:flex; min-height:100vh; }
+
+/* --- Sidebar --- */
+.sidebar { width:var(--sw); background:var(--bg2); border-right:1px solid var(--brd); display:flex; flex-direction:column; position:fixed; top:0; left:0; height:100vh; z-index:100; transition:transform .3s; }
+.sb-brand { display:flex; align-items:center; gap:10px; padding:20px 18px 16px; border-bottom:1px solid var(--brd); font-family:var(--font-d); font-weight:800; font-size:16px; letter-spacing:2px; color:var(--acc); }
+.sb-dot { width:8px; height:8px; border-radius:50%; background:var(--acc); box-shadow:0 0 10px var(--acc); }
+.sb-nav { flex:1; padding:14px 10px; display:flex; flex-direction:column; gap:2px; overflow-y:auto; }
+.nl { display:flex; align-items:center; gap:11px; padding:10px 12px; border-radius:var(--rs); font-size:13px; color:var(--txt2); transition:all .15s; }
+.nl:hover { background:var(--bg3); color:var(--txt); }
+.nl.active { background:rgba(108,99,255,.14); color:var(--acc); }
+.nl i { width:16px; font-size:14px; }
+.sb-section { font-size:10px; color:var(--txt3); text-transform:uppercase; letter-spacing:.6px; padding:10px 12px 4px; margin-top:8px; }
+.sb-bottom { padding:10px; border-top:1px solid var(--brd); }
+.sb-user { display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:var(--rs); background:var(--bg3); }
+.avatar { width:32px; height:32px; border-radius:50%; background:var(--acc); display:flex; align-items:center; justify-content:center; font-family:var(--font-d); font-weight:700; font-size:12px; color:#fff; flex-shrink:0; }
+.avatar.sm { width:28px; height:28px; font-size:11px; }
+.avatar.lg { width:44px; height:44px; font-size:16px; }
+.sb-user-info { flex:1; min-width:0; }
+.sb-uname { font-size:12px; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.sb-urole { font-size:10px; color:var(--txt3); }
+.sb-logout { background:none; border:none; color:var(--txt3); padding:4px; font-size:13px; transition:color .15s; }
+.sb-logout:hover { color:var(--red); }
+
+/* --- Topbar --- */
+.main { flex:1; margin-left:var(--sw); display:flex; flex-direction:column; min-height:100vh; }
+.topbar { display:flex; align-items:center; justify-content:space-between; padding:0 22px; height:58px; background:var(--bg2); border-bottom:1px solid var(--brd); position:sticky; top:0; z-index:50; }
+.tb-left { display:flex; align-items:center; gap:12px; }
+.tb-right { display:flex; align-items:center; gap:8px; }
+.hamburger { display:none; background:none; border:1px solid var(--brd); color:var(--txt2); width:34px; height:34px; border-radius:var(--rs); align-items:center; justify-content:center; font-size:14px; }
+.pg-title { font-family:var(--font-d); font-size:16px; font-weight:700; }
+.live-badge { display:flex; align-items:center; gap:6px; background:rgba(31,212,144,.08); border:1px solid rgba(31,212,144,.25); padding:4px 12px; border-radius:20px; font-size:11px; color:var(--green); font-weight:500; }
+.live-dot { width:6px; height:6px; background:var(--green); border-radius:50%; animation:pulse 1.5s infinite; }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+.date-chip { font-size:12px; color:var(--txt2); display:flex; align-items:center; gap:5px; }
+.icon-btn { background:none; border:1px solid var(--brd); color:var(--txt2); width:34px; height:34px; border-radius:var(--rs); display:flex; align-items:center; justify-content:center; font-size:14px; transition:all .15s; }
+.icon-btn:hover { background:var(--bg3); color:var(--txt); border-color:var(--brd2); }
+.notif-wrap { position:relative; }
+.notif-badge { position:absolute; top:-4px; right:-4px; background:var(--red); color:#fff; font-size:9px; font-weight:700; width:16px; height:16px; border-radius:50%; display:flex; align-items:center; justify-content:center; }
+.notif-panel { position:absolute; right:0; top:calc(100% + 8px); width:310px; background:var(--bg2); border:1px solid var(--brd2); border-radius:var(--r); box-shadow:0 20px 50px rgba(0,0,0,.6); z-index:200; overflow:hidden; display:none; }
+.notif-panel.open { display:block; }
+.notif-hd { padding:13px 16px; font-size:13px; font-weight:600; border-bottom:1px solid var(--brd); }
+.notif-item { display:flex; gap:12px; padding:12px 16px; font-size:12px; color:var(--txt2); border-bottom:1px solid var(--brd); cursor:pointer; transition:background .15s; }
+.notif-item:hover { background:var(--bg3); }
+.notif-item.unread { background:rgba(108,99,255,.04); }
+.notif-item b { color:var(--txt); font-weight:500; }
+.notif-item small { color:var(--txt3); font-size:10px; }
+.notif-item > i { font-size:17px; margin-top:2px; flex-shrink:0; }
+
+/* --- Pages --- */
+.pages { flex:1; }
+.page { display:none; padding:22px; animation:fadeIn .2s ease; }
+.page.active { display:block; }
+@keyframes fadeIn { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
+
+/* ===================== COMPONENTS ===================== */
+.section-hd { display:flex; align-items:center; justify-content:space-between; margin-bottom:18px; flex-wrap:wrap; gap:10px; }
+.section-title { font-family:var(--font-d); font-size:20px; font-weight:700; }
+.section-sub { font-size:12px; color:var(--txt3); margin-top:3px; }
+.card { background:var(--surf); border:1px solid var(--brd); border-radius:var(--r); padding:18px; }
+.card-hd { display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; flex-wrap:wrap; gap:8px; }
+.card-title { font-family:var(--font-d); font-size:14px; font-weight:600; display:flex; align-items:center; gap:7px; }
+.card-title i { color:var(--acc); font-size:13px; }
+.grid-2 { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+.grid-3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:18px; }
+.grid-4 { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; }
+.stat-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(148px,1fr)); gap:12px; margin-bottom:20px; }
+.stat-card { background:var(--surf); border:1px solid var(--brd); border-radius:var(--r); padding:16px; transition:all .2s; }
+.stat-card:hover { border-color:var(--brd2); transform:translateY(-2px); }
+.stat-icon { width:36px; height:36px; border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:16px; margin-bottom:12px; }
+.stat-lbl { font-size:10px; color:var(--txt3); text-transform:uppercase; letter-spacing:.5px; margin-bottom:4px; }
+.stat-val { font-family:var(--font-d); font-size:24px; font-weight:700; line-height:1; margin-bottom:6px; }
+.stat-delta { font-size:11px; display:flex; align-items:center; gap:4px; }
+.up { color:var(--green); } .dn { color:var(--red); }
+.btn-sm { padding:7px 14px; border-radius:var(--rs); font-size:12px; font-weight:500; display:flex; align-items:center; gap:6px; border:1px solid var(--brd2); background:var(--bg3); color:var(--txt2); transition:all .15s; }
+.btn-sm:hover { border-color:var(--acc); color:var(--acc); }
+.btn-acc { background:var(--acc); color:#fff; border:none; padding:9px 18px; border-radius:var(--rs); font-family:var(--font-d); font-weight:600; font-size:13px; display:flex; align-items:center; gap:7px; transition:all .2s; }
+.btn-acc:hover { background:var(--acc2); box-shadow:0 4px 20px var(--glow); }
+.btn-outline { background:transparent; color:var(--txt2); border:1px solid var(--brd2); padding:8px 16px; border-radius:var(--rs); font-size:13px; transition:all .2s; }
+.btn-outline:hover { border-color:var(--acc); color:var(--acc); }
+.tag { padding:3px 8px; border-radius:4px; font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:.3px; }
+.tag-ig { background:rgba(225,48,108,.15); color:var(--ig); }
+.tag-fb { background:rgba(24,119,242,.15); color:#5a9df8; }
+.tag-tt { background:rgba(192,192,208,.1); color:var(--tt); }
+.tag-yt { background:rgba(255,0,0,.15); color:#ff5555; }
+.chart-wrap { position:relative; }
+.tbl-wrap { overflow-x:auto; }
+table { width:100%; border-collapse:collapse; font-size:12px; }
+thead th { text-align:left; padding:9px 12px; color:var(--txt3); font-size:10px; font-weight:500; text-transform:uppercase; letter-spacing:.5px; border-bottom:1px solid var(--brd); white-space:nowrap; cursor:pointer; }
+thead th:hover { color:var(--txt2); }
+tbody td { padding:10px 12px; border-bottom:1px solid var(--brd); color:var(--txt2); }
+tbody tr:hover td { background:var(--bg3); color:var(--txt); }
+tbody tr:last-child td { border-bottom:none; }
+.er-val { font-family:var(--font-m); font-size:12px; font-weight:500; color:var(--acc); }
+.plat-filter { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:18px; }
+.plat-btn { padding:7px 15px; border-radius:20px; font-size:12px; font-weight:500; border:1px solid var(--brd2); background:var(--bg3); color:var(--txt2); transition:all .15s; display:flex; align-items:center; gap:6px; }
+.plat-btn.active, .plat-btn:hover { color:#fff; }
+.plat-btn.all.active  { background:var(--acc); border-color:var(--acc); }
+.plat-btn.ig.active   { background:var(--ig); border-color:var(--ig); }
+.plat-btn.fb.active   { background:var(--fb); border-color:var(--fb); }
+.plat-btn.tt.active   { background:#3a3a4a; border-color:#555; }
+.plat-btn.yt.active   { background:var(--yt); border-color:var(--yt); }
+.prog-bg { background:var(--bg4); border-radius:4px; height:5px; }
+.prog-bar { height:5px; border-radius:4px; }
+.hmap-grid { display:grid; grid-template-columns:repeat(8,1fr); gap:4px; }
+.hmap-cell { aspect-ratio:1.5; border-radius:4px; display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:9px; font-family:var(--font-m); cursor:default; transition:transform .1s; }
+.hmap-cell:hover { transform:scale(1.12); }
+.plat-row { display:flex; align-items:center; gap:14px; padding:12px 0; border-bottom:1px solid var(--brd); }
+.plat-row:last-child { border-bottom:none; }
+.plat-ico { width:38px; height:38px; border-radius:10px; display:flex; align-items:center; justify-content:center; font-size:17px; flex-shrink:0; }
+.plat-info-c { flex:1; }
+.plat-nm { font-size:13px; font-weight:500; margin-bottom:5px; }
+.insight-grid { display:grid; gap:10px; margin-bottom:20px; }
+.insight-item { background:var(--bg3); border:1px solid var(--brd); border-radius:var(--r); padding:16px; display:flex; gap:14px; align-items:flex-start; transition:border-color .2s; }
+.insight-item:hover { border-color:var(--brd2); }
+.ins-ico { width:36px; height:36px; border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:15px; flex-shrink:0; }
+.ins-ico.t-i { background:rgba(108,99,255,.2); color:var(--acc); }
+.ins-ico.t-r { background:rgba(31,212,144,.2); color:var(--green); }
+.ins-ico.t-p { background:rgba(255,209,102,.15); color:var(--yellow); }
+.ins-ico.t-w { background:rgba(255,77,109,.15); color:var(--red); }
+.ins-type { font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:.4px; margin-bottom:5px; }
+.ins-text { font-size:13px; color:var(--txt2); line-height:1.65; }
+.chat-msgs { max-height:200px; overflow-y:auto; display:flex; flex-direction:column; gap:10px; margin-bottom:12px; padding-right:2px; }
+.bubble { max-width:85%; padding:10px 14px; border-radius:var(--rs); font-size:13px; line-height:1.55; }
+.bubble.user { align-self:flex-end; background:var(--acc); color:#fff; }
+.bubble.ai { align-self:flex-start; background:var(--bg3); color:var(--txt2); border:1px solid var(--brd); }
+.bubble.loading { color:var(--txt3); font-style:italic; }
+.chat-row { display:flex; gap:8px; }
+.chat-row input { flex:1; background:var(--bg3); border:1px solid var(--brd2); color:var(--txt); padding:10px 14px; border-radius:var(--rs); font-size:13px; outline:none; transition:border-color .2s; }
+.chat-row input:focus { border-color:var(--acc); }
+.chat-row input::placeholder { color:var(--txt3); }
+.chat-row button { background:var(--acc); border:none; color:#fff; width:40px; border-radius:var(--rs); font-size:14px; transition:background .15s; }
+.chat-row button:hover { background:var(--acc2); }
+.quick-btns { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; }
+.qbtn { background:var(--bg3); border:1px solid var(--brd2); color:var(--txt2); padding:5px 12px; border-radius:12px; font-size:11px; transition:all .15s; }
+.qbtn:hover { border-color:var(--acc); color:var(--acc); }
+.toggle-wrap { position:relative; width:40px; height:22px; cursor:pointer; }
+.toggle-wrap input { opacity:0; width:0; height:0; }
+.tog-slider { position:absolute; inset:0; background:var(--bg4); border:1px solid var(--brd2); border-radius:11px; transition:background .2s; }
+.tog-slider::before { content:''; position:absolute; width:16px; height:16px; border-radius:50%; background:var(--txt3); top:2px; left:2px; transition:transform .2s,background .2s; }
+.toggle-wrap input:checked + .tog-slider { background:var(--acc); border-color:var(--acc); }
+.toggle-wrap input:checked + .tog-slider::before { transform:translateX(18px); background:#fff; }
+.settings-row { display:flex; align-items:center; justify-content:space-between; padding:13px 0; border-bottom:1px solid var(--brd); }
+.settings-row:last-child { border-bottom:none; }
+.s-lbl { font-size:13px; color:var(--txt2); }
+.s-lbl small { display:block; font-size:11px; color:var(--txt3); margin-top:2px; }
+.report-card { background:var(--bg3); border:1px solid var(--brd); border-radius:var(--r); padding:18px; display:flex; align-items:flex-start; gap:16px; margin-bottom:10px; cursor:pointer; transition:all .2s; }
+.report-card:hover { border-color:var(--brd2); background:var(--bg4); }
+.rep-ico { width:44px; height:44px; border-radius:10px; background:rgba(108,99,255,.15); color:var(--acc); display:flex; align-items:center; justify-content:center; font-size:20px; flex-shrink:0; }
+.api-status { display:inline-flex; align-items:center; gap:5px; font-size:11px; font-weight:500; padding:3px 9px; border-radius:12px; }
+.api-status.ok   { background:rgba(31,212,144,.15); color:var(--green); }
+.api-status.fail { background:rgba(255,77,109,.15); color:var(--red); }
+.api-status.warn { background:rgba(255,209,102,.15); color:var(--yellow); }
+.api-key-row { display:flex; gap:8px; margin-top:8px; }
+.api-key-row input { flex:1; background:var(--bg3); border:1px solid var(--brd2); color:var(--txt); padding:8px 12px; border-radius:var(--rs); font-family:var(--font-m); font-size:12px; outline:none; transition:border-color .2s; }
+.api-key-row input:focus { border-color:var(--acc); }
+.api-key-row button { background:var(--acc); border:none; color:#fff; padding:8px 14px; border-radius:var(--rs); font-size:12px; font-weight:600; transition:background .15s; }
+.api-key-row button:hover { background:var(--acc2); }
+.loading-spinner { display:flex; align-items:center; justify-content:center; padding:32px; color:var(--txt3); font-size:13px; gap:10px; }
+.spin { animation:spinA .7s linear infinite; }
+@keyframes spinA { to{transform:rotate(360deg)} }
+.conn-step { display:flex; align-items:flex-start; gap:14px; padding:14px 0; border-bottom:1px solid var(--brd); }
+.conn-step:last-child { border-bottom:none; }
+.step-num { width:26px; height:26px; border-radius:50%; background:var(--acc); color:#fff; font-size:12px; font-weight:700; display:flex; align-items:center; justify-content:center; flex-shrink:0; margin-top:1px; }
+.step-body { flex:1; }
+.step-title { font-size:13px; font-weight:500; margin-bottom:4px; }
+.step-desc { font-size:12px; color:var(--txt2); line-height:1.6; }
+.step-desc code { font-family:var(--font-m); background:var(--bg4); padding:1px 6px; border-radius:4px; font-size:11px; color:var(--acc2); }
+
+@media(max-width:900px) {
+  .login-page { grid-template-columns:1fr; }
+  .login-left { display:none; }
+  .sidebar { transform:translateX(-100%); }
+  .sidebar.open { transform:translateX(0); }
+  .main { margin-left:0; }
+  .hamburger { display:flex; }
+  .grid-2,.grid-3,.grid-4 { grid-template-columns:1fr; }
+  .date-chip { display:none; }
+}
+@media(max-width:600px) {
+  .stat-grid { grid-template-columns:repeat(2,1fr); }
+  .page { padding:14px; }
+  .stats-row { gap:16px; padding:16px; }
+}
+</style>
+  <!-- Libraries via CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+
+<!-- ═══════════════ SETUP BANNER ═══════════════ -->
+<div id="setup-banner">
+  <div class="setup-banner-text">
+    <i class="fa-solid fa-triangle-exclamation"></i>
+    <span>Konfigurasi belum lengkap — buka <b>Settings → Konfigurasi API</b> untuk mengaktifkan semua fitur</span>
+  </div>
+  <div class="setup-steps">
+    <div class="setup-step" id="step-firebase"><i class="fa-solid fa-database"></i> Firebase</div>
+    <div class="setup-step" id="step-claude"><i class="fa-solid fa-brain"></i> Claude AI</div>
+    <div class="setup-step" id="step-social"><i class="fa-solid fa-share-nodes"></i> Social APIs</div>
+  </div>
+</div>
+
+<!-- ═══════════════ LOGIN PAGE ═══════════════ -->
+<div id="login-page" class="login-page">
+  <div class="login-left">
+    <div class="login-left-inner">
+      <div class="brand"><span class="brand-dot"></span><span class="brand-name">SMID</span></div>
+      <div class="login-headline">
+        <h1>Social Media<br><em>Intelligence</em><br>Dashboard</h1>
+        <p>Pantau Instagram, Facebook, TikTok & YouTube dalam satu layar. Analisis berbasis AI. Keputusan lebih cepat.</p>
+      </div>
+      <div class="plat-pills">
+        <span class="pill pill-ig"><i class="fa-brands fa-instagram"></i> Instagram</span>
+        <span class="pill pill-fb"><i class="fa-brands fa-facebook"></i> Facebook</span>
+        <span class="pill pill-tt"><i class="fa-brands fa-tiktok"></i> TikTok</span>
+        <span class="pill pill-yt"><i class="fa-brands fa-youtube"></i> YouTube</span>
+      </div>
+      <div class="stats-row">
+        <div class="st-item"><span class="st-num">127K</span><span class="st-lbl">Followers</span></div>
+        <div class="st-div"></div>
+        <div class="st-item"><span class="st-num">6.8%</span><span class="st-lbl">Eng. Rate</span></div>
+        <div class="st-div"></div>
+        <div class="st-item"><span class="st-num">1.8M</span><span class="st-lbl">Views</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="login-right">
+    <div class="login-card">
+      <div class="form-head">
+        <h2>Masuk ke Dashboard</h2>
+        <p>Gunakan akun KBM App untuk melanjutkan</p>
+      </div>
+      <div id="login-err" class="alert err"></div>
+      <div id="login-ok"  class="alert ok"></div>
+      <div class="demo-box" id="demo-box">
+        <div class="demo-ttl"><i class="fa-solid fa-circle-info"></i> Akun Demo (klik untuk isi otomatis)</div>
+        <div id="demo-list"></div>
+      </div>
+      <form id="login-form" onsubmit="doLogin(event)">
+        <div class="fg">
+          <label>Email</label>
+          <div class="iw"><i class="fa-solid fa-envelope"></i><input type="email" id="l-email" placeholder="email@domain.com" required autocomplete="email"></div>
+        </div>
+        <div class="fg">
+          <label>Password</label>
+          <div class="iw"><i class="fa-solid fa-lock"></i><input type="password" id="l-pass" placeholder="Password" required autocomplete="current-password"><button type="button" class="eye-btn" onclick="toggleEye('l-pass','eye1')"><i id="eye1" class="fa-solid fa-eye"></i></button></div>
+        </div>
+        <div class="form-row">
+          <label class="rem"><input type="checkbox" id="l-rem"> Ingat saya</label>
+          <a href="#" class="fgot" onclick="openModal('forgot-modal');return false">Lupa password?</a>
+        </div>
+        <button type="submit" class="btn-primary" id="login-btn">
+          <span id="lbtn-txt">Masuk</span>
+          <span id="lbtn-spin" style="display:none"><i class="fa-solid fa-spinner fa-spin"></i> Memverifikasi...</span>
+        </button>
+      </form>
+      <div class="divider"><span>atau masuk dengan</span></div>
+      <div class="social-btns">
+        <button class="btn-social" onclick="googleLogin()"><i class="fa-brands fa-google"></i> Google</button>
+        <button class="btn-social" onclick="msLogin()"><i class="fa-brands fa-microsoft"></i> Microsoft</button>
+      </div>
+      <div class="reg-link">Belum punya akun? <a href="#" onclick="openModal('reg-modal');return false">Daftar sekarang</a></div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════ FORGOT PASSWORD MODAL ═══════════════ -->
+<div id="forgot-modal" class="modal-backdrop">
+  <div class="modal-box">
+    <div class="modal-head"><h3>Reset Password</h3><button class="modal-close" onclick="closeModal('forgot-modal')"><i class="fa-solid fa-xmark"></i></button></div>
+    <p class="modal-sub">Masukkan email kamu. Kami akan kirim link reset ke inbox kamu.</p>
+    <div class="fg"><label>Email</label><div class="iw"><i class="fa-solid fa-envelope"></i><input type="email" id="fg-email" placeholder="email@domain.com"></div></div>
+    <div id="fg-msg" class="alert ok" style="display:none"></div>
+    <button class="btn-primary" onclick="sendReset()">Kirim Link Reset</button>
+  </div>
+</div>
+
+<!-- ═══════════════ REGISTER MODAL ═══════════════ -->
+<div id="reg-modal" class="modal-backdrop">
+  <div class="modal-box">
+    <div class="modal-head"><h3>Buat Akun Baru</h3><button class="modal-close" onclick="closeModal('reg-modal')"><i class="fa-solid fa-xmark"></i></button></div>
+    <div id="reg-err" class="alert err"></div>
+    <div class="fg"><label>Nama Lengkap</label><div class="iw"><i class="fa-solid fa-user"></i><input type="text" id="r-name" placeholder="Nama lengkap"></div></div>
+    <div class="fg"><label>Email</label><div class="iw"><i class="fa-solid fa-envelope"></i><input type="email" id="r-email" placeholder="email@domain.com"></div></div>
+    <div class="fg"><label>Password</label><div class="iw"><i class="fa-solid fa-lock"></i><input type="password" id="r-pass" placeholder="Min 8 karakter, huruf kapital, angka, simbol"><button type="button" class="eye-btn" onclick="toggleEye('r-pass','eye2')"><i id="eye2" class="fa-solid fa-eye"></i></button></div></div>
+    <div class="fg"><label>Role</label><div class="iw" style="padding:0"><select id="r-role" style="flex:1;background:transparent;border:none;padding:11px 12px;color:var(--txt);outline:none;font-size:13px;"><option value="viewer">Viewer</option><option value="marketing">Marketing</option><option value="admin">Admin</option></select></div></div>
+    <button class="btn-primary" onclick="doRegister()">Buat Akun</button>
+  </div>
+</div>
+
+<!-- ═══════════════ DASHBOARD ═══════════════ -->
+<div id="app">
+  <div class="layout">
+    <!-- SIDEBAR -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sb-brand"><span class="sb-dot"></span>SMID</div>
+      <nav class="sb-nav">
+        <div class="sb-section">Analytics</div>
+        <a href="#" class="nl active" onclick="goPage('overview',this);return false"><i class="fa-solid fa-chart-pie"></i><span>Overview</span></a>
+        <a href="#" class="nl" onclick="goPage('content',this);return false"><i class="fa-solid fa-photo-film"></i><span>Konten</span></a>
+        <a href="#" class="nl" onclick="goPage('growth',this);return false"><i class="fa-solid fa-arrow-trend-up"></i><span>Pertumbuhan</span></a>
+        <div class="sb-section">Intelligence</div>
+        <a href="#" class="nl" onclick="goPage('ai',this);return false"><i class="fa-solid fa-brain"></i><span>AI Insights</span></a>
+        <a href="#" class="nl" onclick="goPage('report',this);return false"><i class="fa-solid fa-file-lines"></i><span>Laporan</span></a>
+        <div class="sb-section">Sistem</div>
+        <a href="#" class="nl" onclick="goPage('settings',this);return false"><i class="fa-solid fa-gear"></i><span>Pengaturan</span></a>
+      </nav>
+      <div class="sb-bottom">
+        <div class="sb-user">
+          <div class="avatar" id="sb-av">A</div>
+          <div class="sb-user-info">
+            <div class="sb-uname" id="sb-name">—</div>
+            <div class="sb-urole" id="sb-role">—</div>
+          </div>
+          <button class="sb-logout" onclick="doLogout()" title="Keluar"><i class="fa-solid fa-arrow-right-from-bracket"></i></button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- MAIN -->
+    <div class="main">
+      <header class="topbar">
+        <div class="tb-left">
+          <button class="hamburger icon-btn" onclick="toggleSidebar()"><i class="fa-solid fa-bars"></i></button>
+          <div class="pg-title" id="pg-title">Overview</div>
+        </div>
+        <div class="tb-right">
+          <div class="live-badge"><span class="live-dot"></span>Live</div>
+          <div class="date-chip"><i class="fa-regular fa-calendar"></i><span id="cur-date"></span></div>
+          <button class="icon-btn" onclick="refreshPage()" title="Refresh"><i class="fa-solid fa-rotate-right" id="ref-ico"></i></button>
+          <div class="notif-wrap">
+            <button class="icon-btn" onclick="toggleNotif()" title="Notifikasi"><i class="fa-solid fa-bell"></i><span class="notif-badge" id="notif-badge">3</span></button>
+            <div class="notif-panel" id="notif-panel">
+              <div class="notif-hd">Notifikasi</div>
+              <div class="notif-item unread"><i class="fa-solid fa-fire" style="color:var(--red)"></i><div><b>Konten viral!</b><br>"5 Tips Menulis" engagement +45% dalam 2 jam.<br><small>5 menit lalu</small></div></div>
+              <div class="notif-item unread"><i class="fa-solid fa-users" style="color:var(--green)"></i><div><b>Milestone!</b><br>Instagram mencapai 68K followers.<br><small>1 jam lalu</small></div></div>
+              <div class="notif-item"><i class="fa-solid fa-chart-line" style="color:var(--acc)"></i><div><b>Laporan mingguan siap</b><br>Unduh laporan performa minggu ini.<br><small>3 jam lalu</small></div></div>
+            </div>
+          </div>
+          <div class="avatar sm" id="tb-av">A</div>
+        </div>
+      </header>
+      <div class="pages">
+        <div id="page-overview" class="page active"></div>
+        <div id="page-content"  class="page"></div>
+        <div id="page-growth"   class="page"></div>
+        <div id="page-ai"       class="page"></div>
+        <div id="page-report"   class="page"></div>
+        <div id="page-settings" class="page"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════ SCRIPTS ═══════════════ -->
+<script>
+// ========================================================
+// MOCK DATA (dipakai saat Social API belum dikonfigurasi)
+// ========================================================
+const MOCK = {
+  metrics: {
+    all: { likes:'284.5K',comments:'18.2K',shares:'42.1K',saves:'31.7K',views:'1.8M',followers:'127.3K',reach:'512K',er:'6.8%',lkD:'+12.4%',cmD:'+8.1%',shD:'+21.3%',svD:'+15.6%',vwD:'+33.2%',flD:'+2.8K',rcD:'-3.1%',erD:'+0.4pt' },
+    instagram:{ likes:'108K',comments:'9.1K',shares:'14.2K',saves:'18.9K',views:'420K',followers:'68.2K',reach:'210K',er:'8.2%',lkD:'+14.1%',cmD:'+11.2%',shD:'+9.8%',svD:'+18.4%',vwD:'+28.3%',flD:'+1.4K',rcD:'+2.1%',erD:'+0.6pt' },
+    facebook:{ likes:'62.3K',comments:'5.4K',shares:'18.1K',saves:'4.1K',views:'310K',followers:'24.1K',reach:'142K',er:'4.1%',lkD:'-2.1%',cmD:'-1.4%',shD:'+4.2%',svD:'-0.8%',vwD:'+8.1%',flD:'+210',rcD:'-3.1%',erD:'-0.2pt' },
+    tiktok:{ likes:'92.4K',comments:'3.4K',shares:'8.9K',saves:'7.2K',views:'910K',followers:'28.4K',reach:'130K',er:'7.9%',lkD:'+22.4%',cmD:'+18.7%',shD:'+44.1%',svD:'+12.3%',vwD:'+55.8%',flD:'+1.1K',rcD:'+8.4%',erD:'+0.8pt' },
+    youtube:{ likes:'21.8K',comments:'1.3K',shares:'0.9K',saves:'1.5K',views:'160K',followers:'6.6K',reach:'30K',er:'3.4%',lkD:'+5.2%',cmD:'+7.8%',shD:'+2.1%',svD:'+9.4%',vwD:'+12.1%',flD:'+88',rcD:'+1.8%',erD:'+0.1pt' }
+  },
+  posts:[
+    {id:1,title:'5 Tips Menulis yang Produktif',platform:'instagram',type:'Carousel',likes:'24.2K',comments:'1.8K',shares:'3.2K',saves:'5.1K',views:'82K',er:'9.4',score:9.4,date:'2025-05-15',theme:'Tips'},
+    {id:2,title:'Motivasi Pagi untuk Para Penulis',platform:'tiktok',type:'Reels',likes:'31.8K',comments:'2.1K',shares:'8.4K',saves:'1.2K',views:'210K',er:'8.7',score:8.7,date:'2025-05-14',theme:'Motivasi'},
+    {id:3,title:'Review Aplikasi Menulis Terbaik',platform:'instagram',type:'Video',likes:'18.9K',comments:'3.4K',shares:'2.1K',saves:'8.8K',views:'65K',er:'8.2',score:8.2,date:'2025-05-13',theme:'Review'},
+    {id:4,title:'Tutorial Cara Membuat Outline Novel',platform:'youtube',type:'Video',likes:'8.2K',comments:'1.2K',shares:'1.1K',saves:'3.4K',views:'48K',er:'7.8',score:7.8,date:'2025-05-12',theme:'Tutorial'},
+    {id:5,title:'Quotes Inspiratif Penulis Dunia',platform:'facebook',type:'Foto',likes:'14.1K',comments:'892',shares:'6.2K',saves:'890',views:'55K',er:'7.1',score:7.1,date:'2025-05-11',theme:'Quotes'},
+    {id:6,title:'Workshop Online Gratis Writing',platform:'instagram',type:'Carousel',likes:'11.2K',comments:'2.8K',shares:'1.8K',saves:'4.1K',views:'44K',er:'6.9',score:6.9,date:'2025-05-10',theme:'Event'},
+    {id:7,title:'10 Kebiasaan Penulis Sukses',platform:'tiktok',type:'Reels',likes:'22.1K',comments:'1.1K',shares:'4.8K',saves:'0.9K',views:'145K',er:'6.5',score:6.5,date:'2025-05-09',theme:'Motivasi'},
+    {id:8,title:"Cara Mengatasi Writer's Block",platform:'instagram',type:'Video',likes:'9.8K',comments:'1.9K',shares:'2.4K',saves:'3.8K',views:'38K',er:'6.2',score:6.2,date:'2025-05-08',theme:'Tips'},
+    {id:9,title:'Behind The Scenes KBM App',platform:'tiktok',type:'Video',likes:'15.4K',comments:'842',shares:'3.1K',saves:'0.6K',views:'89K',er:'5.9',score:5.9,date:'2025-05-07',theme:'BTS'},
+    {id:10,title:'Rekomendasi Buku Fiksi 2025',platform:'facebook',type:'Foto',likes:'8.4K',comments:'1.4K',shares:'4.8K',saves:'1.2K',views:'42K',er:'5.4',score:5.4,date:'2025-05-06',theme:'Review'},
+  ],
+  growth30: Array.from({length:30},(_,i)=>Math.round(124500+i*94+(Math.random()*180-40))),
+  heatmap: Array.from({length:24},(_,h)=>{
+    if(h>=19&&h<=21)return +(Math.random()*.15+.82).toFixed(2);
+    if(h>=12&&h<=14)return +(Math.random()*.2+.55).toFixed(2);
+    if(h>=7&&h<=9)return +(Math.random()*.2+.38).toFixed(2);
+    if(h>=0&&h<=5)return +(Math.random()*.08).toFixed(2);
+    return +(Math.random()*.3+.2).toFixed(2);
+  }),
+  platforms:[
+    {name:'Instagram',icon:'fa-brands fa-instagram',color:'#e1306c',bg:'rgba(225,48,108,.15)',followers:'68.2K',num:68200,pct:54},
+    {name:'TikTok',icon:'fa-brands fa-tiktok',color:'#c0c0d0',bg:'rgba(192,192,208,.1)',followers:'28.4K',num:28400,pct:22},
+    {name:'Facebook',icon:'fa-brands fa-facebook',color:'#1877f2',bg:'rgba(24,119,242,.15)',followers:'24.1K',num:24100,pct:19},
+    {name:'YouTube',icon:'fa-brands fa-youtube',color:'#ff0000',bg:'rgba(255,0,0,.15)',followers:'6.6K',num:6600,pct:5},
+  ],
+  aiInsights:[
+    {type:'i',icon:'fa-chart-column',lbl:'AI Insight',color:'var(--acc)',text:'Konten bertema menulis dan motivasi memiliki engagement rata-rata 35% lebih tinggi dibanding tema lain. Format Carousel+Reels memberikan jangkauan terluas bulan ini.'},
+    {type:'r',icon:'fa-clock',lbl:'Rekomendasi Waktu',color:'var(--green)',text:'Posting pukul 19.00–21.00 WIB menghasilkan engagement 2.4× lebih tinggi. Hindari posting pukul 01.00–06.00 WIB karena engagement rata-rata di bawah 15% dari peak.'},
+    {type:'p',icon:'fa-rocket',lbl:'Prediksi',color:'var(--yellow)',text:'Jika tren berlanjut, akun diperkirakan memperoleh +2.000–2.500 follower dalam 30 hari ke depan. Total followers proyeksi: ~129.3K–129.8K.'},
+    {type:'r',icon:'fa-image',lbl:'Strategi Konten',color:'var(--green)',text:'Perbanyak format Carousel untuk konten tips (save rate 3× lebih tinggi). Gunakan hook visual 3 detik pertama pada Reels TikTok untuk meningkatkan watch time.'},
+    {type:'w',icon:'fa-triangle-exclamation',lbl:'Perhatian',color:'var(--red)',text:'Engagement Facebook turun 3.1% dalam 2 minggu. Pertimbangkan boost post atau tingkatkan frekuensi dari 5×/minggu ke 7×/minggu.'},
+  ]
+};
+</script>
+
+<script>
+// ========================================================
+// AUTH — Firebase + Fallback localStorage
+// ========================================================
+const USERS_LS = 'smid_users_v2';
+const SESS_LS  = 'smid_session_v2';
+
+const DEFAULT_USERS = [
+  {id:'1',name:'Admin KBM',email:'admin@kbmapp.id',password:'Admin1234!',role:'admin'},
+  {id:'2',name:'Tim Marketing',email:'marketing@kbmapp.id',password:'Marketing1!',role:'marketing'},
+  {id:'3',name:'Viewer Guest',email:'viewer@kbmapp.id',password:'Viewer123!',role:'viewer'},
+];
+
+let fbApp=null, fbAuth=null, fbDb=null;
+let currentUser = null;
+
+function initLocalUsers(){
+  if(!localStorage.getItem(USERS_LS))
+    localStorage.setItem(USERS_LS,JSON.stringify(DEFAULT_USERS));
+}
+function getLocalUsers(){ return JSON.parse(localStorage.getItem(USERS_LS)||'[]'); }
+function saveLocalUsers(u){ localStorage.setItem(USERS_LS,JSON.stringify(u)); }
+function getSession(){ const s=sessionStorage.getItem(SESS_LS)||localStorage.getItem(SESS_LS); return s?JSON.parse(s):null; }
+function saveSession(u,rem){
+  const s={id:u.id||u.uid,name:u.name||u.displayName,email:u.email,role:u.role||'viewer',loginAt:new Date().toISOString()};
+  sessionStorage.setItem(SESS_LS,JSON.stringify(s));
+  if(rem) localStorage.setItem(SESS_LS,JSON.stringify(s));
+  return s;
+}
+function clearSession(){ sessionStorage.removeItem(SESS_LS); localStorage.removeItem(SESS_LS); }
+
+function validEmail(e){ return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e); }
+function validPass(p){
+  if(p.length<8) return 'Password minimal 8 karakter';
+  if(!/[A-Z]/.test(p)) return 'Harus mengandung huruf kapital';
+  if(!/[0-9]/.test(p)) return 'Harus mengandung angka';
+  if(!/[!@#$%^&*]/.test(p)) return 'Harus mengandung simbol (!@#$%^&*)';
+  return null;
+}
+
+// --- Render demo accounts ---
+function renderDemoAccounts(){
+  const roles = [{email:'admin@kbmapp.id',pass:'Admin1234!',role:'admin',lbl:'Admin'},
+                 {email:'marketing@kbmapp.id',pass:'Marketing1!',role:'marketing',lbl:'Marketing'},
+                 {email:'viewer@kbmapp.id',pass:'Viewer123!',role:'viewer',lbl:'Viewer'}];
+  document.getElementById('demo-list').innerHTML = roles.map(r=>`
+    <div class="demo-row" onclick="fillLogin('${r.email}','${r.pass}')">
+      <span class="role-badge role-${r.role}">${r.lbl}</span>
+      <span class="demo-cred">${r.email} / ${r.pass}</span>
+    </div>`).join('');
+}
+function fillLogin(e,p){ document.getElementById('l-email').value=e; document.getElementById('l-pass').value=p; showAlert('login-err',''); }
+
+// --- Login ---
+async function doLogin(evt){
+  evt.preventDefault();
+  const email = document.getElementById('l-email').value.trim();
+  const pass  = document.getElementById('l-pass').value;
+  const rem   = document.getElementById('l-rem').checked;
+  showAlert('login-err',''); showAlert('login-ok','');
+  if(!validEmail(email)){ showAlert('login-err','Format email tidak valid'); return; }
+  setBtnLoading('login-btn','lbtn-txt','lbtn-spin',true);
+
+  if(FIREBASE_CONFIGURED && fbAuth){
+    try {
+      const { signInWithEmailAndPassword } = await import('https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js');
+      const cred = await signInWithEmailAndPassword(fbAuth, email, pass);
+      const role = await getUserRole(cred.user.uid);
+      const s = saveSession({...cred.user, role}, rem);
+      showAlert('login-ok',`Selamat datang, ${s.name}! Mengalihkan...`);
+      setTimeout(()=>enterDashboard(s),900);
+    } catch(e){
+      setBtnLoading('login-btn','lbtn-txt','lbtn-spin',false);
+      showAlert('login-err', firebaseErrMsg(e.code));
+    }
+  } else {
+    // Local fallback
+    setTimeout(()=>{
+      const users=getLocalUsers();
+      const u=users.find(x=>x.email.toLowerCase()===email.toLowerCase()&&x.password===pass);
+      setBtnLoading('login-btn','lbtn-txt','lbtn-spin',false);
+      if(!u){ showAlert('login-err','Email atau password salah.'); return; }
+      const s=saveSession(u,rem);
+      showAlert('login-ok',`Selamat datang, ${s.name}!`);
+      setTimeout(()=>enterDashboard(s),800);
+    },900);
+  }
+}
+
+async function getUserRole(uid){
+  try {
+    const { doc, getDoc } = await import('https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js');
+    const snap = await getDoc(doc(fbDb,'users',uid));
+    return snap.exists() ? snap.data().role : 'viewer';
+  } catch{ return 'viewer'; }
+}
+
+function firebaseErrMsg(code){
+  const map = {
+    'auth/user-not-found':'Email tidak terdaftar.',
+    'auth/wrong-password':'Password salah.',
+    'auth/invalid-email':'Format email tidak valid.',
+    'auth/user-disabled':'Akun dinonaktifkan.',
+    'auth/too-many-requests':'Terlalu banyak percobaan. Coba lagi nanti.',
+    'auth/invalid-credential':'Email atau password salah.',
+  };
+  return map[code]||'Terjadi kesalahan. Coba lagi.';
+}
+
+// --- Register ---
+async function doRegister(){
+  const name  = document.getElementById('r-name').value.trim();
+  const email = document.getElementById('r-email').value.trim();
+  const pass  = document.getElementById('r-pass').value;
+  const role  = document.getElementById('r-role').value;
+  showAlert('reg-err','');
+  if(!name){ showAlert('reg-err','Nama tidak boleh kosong'); return; }
+  if(!validEmail(email)){ showAlert('reg-err','Format email tidak valid'); return; }
+  const pe = validPass(pass); if(pe){ showAlert('reg-err',pe); return; }
+
+  if(FIREBASE_CONFIGURED && fbAuth){
+    try {
+      const { createUserWithEmailAndPassword, updateProfile } = await import('https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js');
+      const { doc, setDoc } = await import('https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js');
+      const cred = await createUserWithEmailAndPassword(fbAuth, email, pass);
+      await updateProfile(cred.user,{displayName:name});
+      await setDoc(doc(fbDb,'users',cred.user.uid),{name,email,role,createdAt:new Date().toISOString()});
+      closeModal('reg-modal');
+      document.getElementById('l-email').value=email;
+      document.getElementById('l-pass').value=pass;
+      showAlert('login-ok','Akun berhasil dibuat! Silakan login.');
+    } catch(e){ showAlert('reg-err', firebaseErrMsg(e.code)||e.message); }
+  } else {
+    const users=getLocalUsers();
+    if(users.find(u=>u.email.toLowerCase()===email.toLowerCase())){ showAlert('reg-err','Email sudah terdaftar'); return; }
+    users.push({id:Date.now().toString(),name,email,password:pass,role});
+    saveLocalUsers(users);
+    closeModal('reg-modal');
+    document.getElementById('l-email').value=email;
+    document.getElementById('l-pass').value=pass;
+    showAlert('login-ok','Akun berhasil dibuat! Silakan login.');
+  }
+}
+
+// --- Forgot Password ---
+async function sendReset(){
+  const email = document.getElementById('fg-email').value.trim();
+  if(!validEmail(email)){ showAlert('fg-msg','Email tidak valid','err'); return; }
+  if(FIREBASE_CONFIGURED && fbAuth){
+    try {
+      const { sendPasswordResetEmail } = await import('https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js');
+      await sendPasswordResetEmail(fbAuth,email);
+      const el = document.getElementById('fg-msg');
+      el.className='alert ok'; el.style.display='block';
+      el.textContent=`✅ Link reset dikirim ke ${email}. Cek inbox kamu.`;
+    } catch(e){ showAlert('fg-msg', firebaseErrMsg(e.code)||e.message,'err'); }
+  } else {
+    const users=getLocalUsers();
+    const el=document.getElementById('fg-msg');
+    el.className='alert ok'; el.style.display='block';
+    el.textContent=users.find(u=>u.email.toLowerCase()===email.toLowerCase())
+      ?`✅ (Demo) Link reset akan dikirim ke ${email}`
+      :'Email tidak ditemukan dalam sistem.';
+  }
+}
+
+// --- Google Login ---
+async function googleLogin(){
+  if(FIREBASE_CONFIGURED && fbAuth){
+    try {
+      const { GoogleAuthProvider, signInWithPopup } = await import('https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js');
+      const provider = new GoogleAuthProvider();
+      const cred = await signInWithPopup(fbAuth, provider);
+      const role = await getUserRole(cred.user.uid);
+      const s = saveSession({...cred.user, role}, false);
+      enterDashboard(s);
+    } catch(e){ showAlert('login-err',firebaseErrMsg(e.code)||'Login Google gagal.'); }
+  } else {
+    showAlert('login-err','Google Login memerlukan Firebase. Konfigurasi di Settings → API.');
+  }
+}
+
+async function msLogin(){
+  if(FIREBASE_CONFIGURED && fbAuth){
+    try {
+      const { OAuthProvider, signInWithPopup } = await import('https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js');
+      const provider = new OAuthProvider('microsoft.com');
+      const cred = await signInWithPopup(fbAuth, provider);
+      const s = saveSession({...cred.user, role:'viewer'}, false);
+      enterDashboard(s);
+    } catch(e){ showAlert('login-err','Login Microsoft gagal: '+e.message); }
+  } else {
+    showAlert('login-err','Microsoft Login memerlukan Firebase. Konfigurasi di Settings → API.');
+  }
+}
+
+// --- Logout ---
+async function doLogout(){
+  if(!confirm('Yakin ingin keluar?')) return;
+  if(FIREBASE_CONFIGURED && fbAuth){
+    const { signOut } = await import('https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js');
+    await signOut(fbAuth).catch(()=>{});
+  }
+  clearSession();
+  currentUser=null;
+  document.getElementById('app').style.display='none';
+  document.getElementById('login-page').style.display='grid';
+  showAlert('login-err',''); showAlert('login-ok','');
+  document.getElementById('l-email').value='';
+  document.getElementById('l-pass').value='';
+}
+
+// --- Enter Dashboard ---
+function enterDashboard(user){
+  currentUser = user;
+  document.getElementById('login-page').style.display='none';
+  document.getElementById('app').style.display='block';
+  const init = (user.name||'').split(' ').map(n=>n[0]).join('').toUpperCase().slice(0,2)||'?';
+  document.getElementById('sb-av').textContent=init;
+  document.getElementById('tb-av').textContent=init;
+  document.getElementById('sb-name').textContent=user.name||user.email;
+  const rmap={admin:'Administrator',marketing:'Marketing Team',viewer:'Viewer'};
+  document.getElementById('sb-role').textContent=rmap[user.role]||user.role||'Pengguna';
+  setCurrentDate();
+  goPage('overview', document.querySelector('.nl.active'));
+  checkSetupStatus();
+}
+
+// --- Helpers ---
+function showAlert(id,msg,type='err'){
+  const el=document.getElementById(id); if(!el)return;
+  el.className='alert '+(type==='ok'?'ok':'err');
+  el.textContent=msg; el.style.display=msg?'block':'none';
+}
+function setBtnLoading(btnId,txtId,spnId,loading){
+  document.getElementById(btnId).disabled=loading;
+  document.getElementById(txtId).style.display=loading?'none':'inline';
+  document.getElementById(spnId).style.display=loading?'inline':'none';
+}
+function toggleEye(inputId,iconId){
+  const inp=document.getElementById(inputId), ico=document.getElementById(iconId);
+  inp.type=inp.type==='password'?'text':'password';
+  ico.className='fa-solid '+(inp.type==='password'?'fa-eye':'fa-eye-slash');
+}
+function openModal(id){ document.getElementById(id).classList.add('open'); }
+function closeModal(id){ document.getElementById(id).classList.remove('open'); }
+document.querySelectorAll('.modal-backdrop').forEach(m=>m.addEventListener('click',function(e){ if(e.target===this)this.classList.remove('open'); }));
+</script>
+
+<script>
+// ========================================================
+// SOCIAL MEDIA API INTEGRATION
+// ========================================================
+
+// --- Instagram Basic Display API ---
+async function fetchInstagramData(){
+  const token = APP_CONFIG.social.instagramToken;
+  const userId = APP_CONFIG.social.instagramUserId;
+  if(!token||!userId) return null;
+  try {
+    const fields = 'id,caption,media_type,timestamp,like_count,comments_count,reach,saved,video_views,impressions';
+    const r = await fetch(`https://graph.instagram.com/${userId}/media?fields=${fields}&access_token=${token}`);
+    const data = await r.json();
+    if(data.error) throw new Error(data.error.message);
+    // Also fetch account info
+    const accR = await fetch(`https://graph.instagram.com/me?fields=followers_count,media_count&access_token=${token}`);
+    const acc = await accR.json();
+    return { posts: data.data||[], account: acc };
+  } catch(e){ console.warn('Instagram API error:',e.message); return null; }
+}
+
+// --- Facebook / Meta Graph API ---
+async function fetchFacebookData(){
+  const token = APP_CONFIG.social.facebookToken;
+  if(!token) return null;
+  try {
+    const r = await fetch(`https://graph.facebook.com/me/accounts?access_token=${token}`);
+    const pages = await r.json();
+    if(!pages.data||!pages.data.length) return null;
+    const page = pages.data[0];
+    const insR = await fetch(`https://graph.facebook.com/${page.id}/insights?metric=page_fans,page_impressions,page_engaged_users&period=day&access_token=${page.access_token}`);
+    const ins = await insR.json();
+    return { page, insights: ins.data||[] };
+  } catch(e){ console.warn('Facebook API error:',e.message); return null; }
+}
+
+// --- YouTube Data API v3 ---
+async function fetchYouTubeData(){
+  const key = APP_CONFIG.social.youtubeApiKey;
+  if(!key) return null;
+  try {
+    const chR = await fetch(`https://www.googleapis.com/youtube/v3/channels?part=statistics,snippet&mine=true&key=${key}`);
+    const ch = await chR.json();
+    if(ch.error) throw new Error(ch.error.message);
+    const channel = ch.items?.[0];
+    if(!channel) return null;
+    const vidR = await fetch(`https://www.googleapis.com/youtube/v3/search?part=id&channelId=${channel.id}&maxResults=10&order=viewCount&type=video&key=${key}`);
+    const vids = await vidR.json();
+    const ids = (vids.items||[]).map(v=>v.id.videoId).join(',');
+    let videos = [];
+    if(ids){
+      const vstR = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=statistics,snippet&id=${ids}&key=${key}`);
+      const vst = await vstR.json();
+      videos = vst.items||[];
+    }
+    return { channel: channel.statistics, videos };
+  } catch(e){ console.warn('YouTube API error:',e.message); return null; }
+}
+
+// --- Aggregate all platform data ---
+async function fetchAllPlatformData(){
+  const [ig, fb, yt] = await Promise.all([
+    fetchInstagramData(), fetchFacebookData(), fetchYouTubeData()
+  ]);
+  // Return real data if available, else null (pages will use MOCK)
+  return { ig, fb, yt, hasSocialData: !!(ig||fb||yt) };
+}
+</script>
+
+<script>
+// ========================================================
+// CLAUDE AI INTEGRATION
+// ========================================================
+async function askClaude(question, context=''){
+  const key = APP_CONFIG.claudeApiKey || localStorage.getItem('smid_claude_key') || '';
+  if(!key){
+    return getLocalAIResponse(question);
+  }
+  const systemPrompt = `Kamu adalah AI analyst untuk Social Media Intelligence Dashboard KBM App, sebuah platform publishing & menulis di Indonesia.
+
+Data performa terkini:
+- Total Followers semua platform: 127.3K (Instagram 68.2K, TikTok 28.4K, Facebook 24.1K, YouTube 6.6K)
+- Engagement Rate rata-rata: 6.8% (Instagram 8.2%, TikTok 7.9%, Facebook 4.1%, YouTube 3.4%)
+- Total Views bulan ini: 1.8M
+- Konten terbaik: Reels & Carousel bertema menulis/motivasi (ER 8.7-9.4%)
+- Jam posting terbaik: 19.00-21.00 WIB (engagement 2.4× rata-rata)
+- Growth bulan ini: +2.8K followers (net +2.46K)
+- Platform terkuat: Instagram (ER tertinggi + save rate tinggi)
+
+${context}
+
+Berikan jawaban dalam Bahasa Indonesia. Jawaban harus:
+- Konkret, berbasis data, dan actionable
+- Maksimal 3-4 kalimat
+- Menggunakan angka spesifik jika relevan
+- Memberikan rekomendasi yang bisa langsung dilakukan`;
+
+  try {
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({
+        model:'claude-sonnet-4-20250514',
+        max_tokens:500,
+        system: systemPrompt,
+        messages:[{role:'user',content:question}]
+      })
+    });
+    if(!res.ok){
+      const err = await res.json();
+      if(err.error?.type==='authentication_error') return '❌ API Key tidak valid. Periksa di Settings → Konfigurasi AI.';
+      throw new Error(err.error?.message||'API error');
+    }
+    const data = await res.json();
+    return data.content?.[0]?.text || 'Tidak ada respons dari AI.';
+  } catch(e){
+    console.warn('Claude API error:',e.message);
+    return getLocalAIResponse(question);
+  }
+}
+
+function getLocalAIResponse(q){
+  const lower = q.toLowerCase();
+  if(lower.includes('terbaik')||lower.includes('top')||lower.includes('populer'))
+    return 'Konten terbaik bulan ini: "5 Tips Menulis yang Produktif" (Instagram, Carousel) ER 9.4% dan "Motivasi Pagi untuk Para Penulis" (TikTok, Reels) ER 8.7%. Keduanya menggunakan format visual multi-slide dengan CTA yang kuat.';
+  if(lower.includes('jam')||lower.includes('waktu')||lower.includes('kapan'))
+    return 'Jam posting terbaik: 19.00–21.00 WIB (engagement 2.4× rata-rata). Waktu terbaik kedua: 12.00–14.00 WIB (1.5× rata-rata). Hindari posting antara 01.00–06.00 WIB karena audiens tidak aktif.';
+  if(lower.includes('follower')||lower.includes('pengikut'))
+    return 'Total followers 127.3K di 4 platform. Instagram memimpin dengan 68.2K (54%), TikTok 28.4K (22%), Facebook 24.1K (19%), YouTube 6.6K (5%). Net growth bulan ini +2.46K followers dengan tren positif.';
+  if(lower.includes('engagement')||lower.includes('er'))
+    return 'Engagement rate rata-rata 6.8%, di atas rata-rata industri (3-6%). Instagram tertinggi 8.2%, TikTok 7.9%, Facebook 4.1%, YouTube 3.4%. Kunci: konten Reels dan Carousel dengan tema edukatif-inspiratif.';
+  if(lower.includes('rekomendasi')||lower.includes('saran')||lower.includes('strategi'))
+    return 'Rekomendasi utama: (1) Fokus Carousel IG untuk save rate tinggi, (2) Posting Reels TikTok 1×/hari pukul 19.00-21.00, (3) Gunakan tema menulis & motivasi yang terbukti high-engagement, (4) Boost post Facebook 2×/bulan untuk jangkauan lebih luas.';
+  if(lower.includes('tiktok'))
+    return 'TikTok performa terkuat dalam share (8.9K/bulan) dan views (910K). ER 7.9% dengan konten Reels. Rekomendasi: tingkatkan hook 3 detik pertama dan gunakan trending audio untuk meningkatkan discovery.';
+  if(lower.includes('instagram'))
+    return 'Instagram adalah platform terkuat dengan ER 8.2% dan 68.2K followers. Save rate sangat tinggi pada konten Carousel tips (5.1K saves per post terbaik). Rekomendasi: konsisten 1-2 post/hari + Stories harian.';
+  if(lower.includes('facebook'))
+    return 'Facebook mengalami penurunan engagement -3.1% dalam 2 minggu. Dengan 24.1K followers dan ER 4.1%, platform ini masih valuable untuk share konten. Rekomendasikan boost post minimal 2×/bulan untuk mempertahankan reach.';
+  return 'Berdasarkan data 30 hari terakhir, performa terbaik ada di konten Reels bertema menulis & motivasi (ER 8.4-9.4%) yang diposting pukul 19.00-21.00 WIB. Follower growth sedang dalam tren positif +2.8K/bulan dengan proyeksi 130K dalam 30 hari.';
+}
+</script>
+
+<script>
+// ========================================================
+// EXPORT PDF & EXCEL
+// ========================================================
+async function exportPDF(){
+  const btn = document.getElementById('export-pdf-btn');
+  if(btn) btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Membuat PDF...';
+
+  try {
+    // Build report content using canvas/html
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation:'portrait', unit:'mm', format:'a4' });
+    const W = doc.internal.pageSize.getWidth();
+
+    // Header
+    doc.setFillColor(18,18,26); doc.rect(0,0,W,40,'F');
+    doc.setTextColor(108,99,255); doc.setFontSize(22); doc.setFont('helvetica','bold');
+    doc.text('SMID Dashboard Report',14,18);
+    doc.setTextColor(136,136,170); doc.setFontSize(10); doc.setFont('helvetica','normal');
+    doc.text('Social Media Intelligence — KBM App',14,26);
+    doc.text(`Dibuat: ${new Date().toLocaleDateString('id-ID',{weekday:'long',year:'numeric',month:'long',day:'numeric'})}`,14,33);
+
+    // Summary metrics
+    let y=50;
+    doc.setTextColor(238,238,248); doc.setFontSize(14); doc.setFont('helvetica','bold');
+    doc.text('Ringkasan Performa',14,y); y+=8;
+    doc.setDrawColor(108,99,255); doc.setLineWidth(0.5); doc.line(14,y,W-14,y); y+=8;
+
+    const metrics=[
+      ['Total Followers','127.3K'],['Engagement Rate','6.8%'],['Total Views','1.8M'],
+      ['Total Likes','284.5K'],['Total Komentar','18.2K'],['Total Share','42.1K'],
+      ['Total Save','31.7K'],['Reach','512K']
+    ];
+    doc.setFontSize(10); doc.setFont('helvetica','normal');
+    const col=[14,60,110,160];
+    metrics.forEach((m,i)=>{
+      const cx=col[i%4]; const cy=y+Math.floor(i/4)*10;
+      doc.setTextColor(136,136,170); doc.text(m[0],cx,cy);
+      doc.setTextColor(108,99,255); doc.setFont('helvetica','bold');
+      doc.text(m[1],cx,cy+5); doc.setFont('helvetica','normal');
+    });
+    y+=30;
+
+    // Platform breakdown
+    doc.setTextColor(238,238,248); doc.setFontSize(14); doc.setFont('helvetica','bold');
+    doc.text('Performa per Platform',14,y); y+=8;
+    doc.setDrawColor(108,99,255); doc.line(14,y,W-14,y); y+=8;
+    const plats=[
+      ['Instagram','68.2K','8.2%','420K'],
+      ['TikTok',   '28.4K','7.9%','910K'],
+      ['Facebook', '24.1K','4.1%','310K'],
+      ['YouTube',  '6.6K', '3.4%','160K'],
+    ];
+    doc.setFontSize(9);
+    ['Platform','Followers','Eng. Rate','Views'].forEach((h,i)=>{
+      doc.setTextColor(136,136,170); doc.setFont('helvetica','bold');
+      doc.text(h,[14,60,100,140][i],y);
+    }); y+=6;
+    doc.setDrawColor(60,60,80); doc.line(14,y,W-14,y); y+=4;
+    plats.forEach(p=>{
+      doc.setFont('helvetica','normal');
+      [p[0],p[1],p[2],p[3]].forEach((v,i)=>{
+        doc.setTextColor(i===0?238:136, i===0?238:136, i===0?248:170);
+        doc.text(v,[14,60,100,140][i],y);
+      }); y+=8;
+    });
+    y+=6;
+
+    // Top 5 content
+    doc.setTextColor(238,238,248); doc.setFontSize(14); doc.setFont('helvetica','bold');
+    doc.text('Top 5 Konten Terbaik',14,y); y+=8;
+    doc.setDrawColor(108,99,255); doc.line(14,y,W-14,y); y+=8;
+    doc.setFontSize(9);
+    ['#','Judul','Platform','ER'].forEach((h,i)=>{
+      doc.setTextColor(136,136,170); doc.setFont('helvetica','bold');
+      doc.text(h,[14,22,140,175][i],y);
+    }); y+=6;
+    doc.line(14,y,W-14,y); y+=4;
+    MOCK.posts.slice(0,5).forEach((p,i)=>{
+      doc.setFont('helvetica','normal');
+      doc.setTextColor(136,136,170); doc.text(String(i+1),14,y);
+      doc.setTextColor(238,238,248); doc.text(p.title.length>55?p.title.slice(0,52)+'...':p.title,22,y);
+      doc.setTextColor(136,136,170); doc.text(p.platform,140,y);
+      doc.setTextColor(108,99,255); doc.text(p.er+'%',175,y);
+      y+=8;
+    });
+    y+=6;
+
+    // AI Insights
+    doc.setTextColor(238,238,248); doc.setFontSize(14); doc.setFont('helvetica','bold');
+    doc.text('AI Insights',14,y); y+=8;
+    doc.setDrawColor(108,99,255); doc.line(14,y,W-14,y); y+=8;
+    doc.setFontSize(9); doc.setFont('helvetica','normal');
+    MOCK.aiInsights.slice(0,3).forEach(ins=>{
+      doc.setTextColor(108,99,255); doc.setFont('helvetica','bold');
+      doc.text('• '+ins.lbl+':',14,y); y+=5;
+      doc.setTextColor(136,136,170); doc.setFont('helvetica','normal');
+      const lines = doc.splitTextToSize(ins.text, W-28);
+      doc.text(lines,18,y); y+=lines.length*5+3;
+    });
+
+    // Footer
+    const pageCount = doc.internal.getNumberOfPages();
+    for(let i=1;i<=pageCount;i++){
+      doc.setPage(i);
+      doc.setFontSize(8); doc.setTextColor(68,68,90);
+      doc.text(`SMID Dashboard — KBM App | Halaman ${i} dari ${pageCount}`,14,290);
+      doc.text(new Date().getFullYear().toString(),W-14,290,{align:'right'});
+    }
+
+    doc.save(`SMID_Report_${new Date().toISOString().split('T')[0]}.pdf`);
+  } catch(e){
+    alert('Gagal membuat PDF: '+e.message);
+  }
+  if(btn) btn.innerHTML = '<i class="fa-solid fa-file-pdf"></i> Export PDF';
+}
+
+async function exportExcel(){
+  const btn = document.getElementById('export-xl-btn');
+  if(btn) btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Membuat Excel...';
+  try {
+    const XLSX = window.XLSX;
+    const wb = XLSX.utils.book_new();
+
+    // Sheet 1: Overview
+    const overviewData = [
+      ['Social Media Intelligence Dashboard — KBM App'],
+      [`Tanggal: ${new Date().toLocaleDateString('id-ID')}`],
+      [],
+      ['Metrik','Semua Platform','Instagram','Facebook','TikTok','YouTube'],
+      ['Likes','284.5K','108K','62.3K','92.4K','21.8K'],
+      ['Komentar','18.2K','9.1K','5.4K','3.4K','1.3K'],
+      ['Share','42.1K','14.2K','18.1K','8.9K','0.9K'],
+      ['Save','31.7K','18.9K','4.1K','7.2K','1.5K'],
+      ['Views','1.8M','420K','310K','910K','160K'],
+      ['Followers','127.3K','68.2K','24.1K','28.4K','6.6K'],
+      ['Reach','512K','210K','142K','130K','30K'],
+      ['Engagement Rate','6.8%','8.2%','4.1%','7.9%','3.4%'],
+    ];
+    const ws1 = XLSX.utils.aoa_to_sheet(overviewData);
+    ws1['!cols']=[{wch:25},{wch:18},{wch:15},{wch:15},{wch:15},{wch:15}];
+    XLSX.utils.book_append_sheet(wb,ws1,'Overview');
+
+    // Sheet 2: Top Content
+    const contentData = [
+      ['#','Judul Konten','Platform','Tipe','Like','Komentar','Share','Save','Views','Engagement Rate'],
+      ...MOCK.posts.map((p,i)=>[i+1,p.title,p.platform,p.type,p.likes,p.comments,p.shares,p.saves,p.views,p.er+'%'])
+    ];
+    const ws2 = XLSX.utils.aoa_to_sheet(contentData);
+    ws2['!cols']=[{wch:5},{wch:42},{wch:14},{wch:12},{wch:10},{wch:10},{wch:10},{wch:10},{wch:10},{wch:16}];
+    XLSX.utils.book_append_sheet(wb,ws2,'Top Konten');
+
+    // Sheet 3: Growth
+    const growthData = [
+      ['Hari','Followers'],
+      ...MOCK.growth30.map((v,i)=>[`Hari ${i+1}`, v])
+    ];
+    const ws3 = XLSX.utils.aoa_to_sheet(growthData);
+    ws3['!cols']=[{wch:12},{wch:14}];
+    XLSX.utils.book_append_sheet(wb,ws3,'Pertumbuhan 30 Hari');
+
+    // Sheet 4: Platform Breakdown
+    const platData = [
+      ['Platform','Followers','% Total','Engagement Rate','Views'],
+      ['Instagram','68.2K','54%','8.2%','420K'],
+      ['TikTok','28.4K','22%','7.9%','910K'],
+      ['Facebook','24.1K','19%','4.1%','310K'],
+      ['YouTube','6.6K','5%','3.4%','160K'],
+    ];
+    const ws4 = XLSX.utils.aoa_to_sheet(platData);
+    ws4['!cols']=[{wch:15},{wch:14},{wch:10},{wch:16},{wch:12}];
+    XLSX.utils.book_append_sheet(wb,ws4,'Per Platform');
+
+    XLSX.writeFile(wb, `SMID_Data_${new Date().toISOString().split('T')[0]}.xlsx`);
+  } catch(e){
+    alert('Gagal membuat Excel: '+e.message);
+  }
+  if(btn) btn.innerHTML = '<i class="fa-solid fa-file-excel"></i> Export Excel';
+}
+</script>
+
+<script>
+// ========================================================
+// NAVIGATION & UI
+// ========================================================
+let activePage = 'overview';
+const PAGE_TITLES = {overview:'Overview',content:'Analisis Konten',growth:'Pertumbuhan',ai:'AI Insights',report:'Laporan',settings:'Pengaturan'};
+
+function goPage(id, el){
+  document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.nl').forEach(n=>n.classList.remove('active'));
+  const pg = document.getElementById('page-'+id);
+  if(pg){ pg.classList.add('active'); if(!pg.dataset.rendered) renderPage(id); }
+  if(el) el.classList.add('active');
+  activePage = id;
+  const t=document.getElementById('pg-title'); if(t) t.textContent=PAGE_TITLES[id]||id;
+  if(window.innerWidth<=900) document.getElementById('sidebar').classList.remove('open');
+}
+
+function renderPage(id){
+  const pg = document.getElementById('page-'+id);
+  if(!pg) return;
+  pg.dataset.rendered='1';
+  switch(id){
+    case 'overview': renderOverview(); break;
+    case 'content':  renderContent(); break;
+    case 'growth':   renderGrowth(); break;
+    case 'ai':       renderAI(); break;
+    case 'report':   renderReport(); break;
+    case 'settings': renderSettings(); break;
+  }
+}
+
+function refreshPage(){
+  const ico=document.getElementById('ref-ico'); ico.classList.add('spin');
+  setTimeout(()=>{
+    const pg=document.getElementById('page-'+activePage);
+    if(pg){ delete pg.dataset.rendered; pg.innerHTML=''; renderPage(activePage); }
+    ico.classList.remove('spin');
+  },700);
+}
+
+function toggleSidebar(){ document.getElementById('sidebar').classList.toggle('open'); }
+
+function toggleNotif(){
+  const p=document.getElementById('notif-panel'); p.classList.toggle('open');
+  const b=document.getElementById('notif-badge'); if(b) b.style.display='none';
+}
+document.addEventListener('click',function(e){
+  const w=document.querySelector('.notif-wrap');
+  if(w&&!w.contains(e.target)) document.getElementById('notif-panel').classList.remove('open');
+});
+
+function setCurrentDate(){
+  const el=document.getElementById('cur-date');
+  if(el) el.textContent=new Date().toLocaleDateString('id-ID',{weekday:'short',year:'numeric',month:'short',day:'numeric'});
+}
+
+function checkSetupStatus(){
+  const banner = document.getElementById('setup-banner');
+  let allDone = true;
+  const steps = [
+    {id:'step-firebase', done: FIREBASE_CONFIGURED},
+    {id:'step-claude', done: CLAUDE_CONFIGURED || !!localStorage.getItem('smid_claude_key')},
+    {id:'step-social', done: !!(APP_CONFIG.social.instagramToken||APP_CONFIG.social.youtubeApiKey)}
+  ];
+  steps.forEach(s=>{
+    const el=document.getElementById(s.id);
+    if(el){ el.className='setup-step '+(s.done?'done':'todo'); if(!s.done) allDone=false; }
+  });
+  if(banner) banner.className = allDone ? 'hidden' : '';
+}
+</script>
+
+<script>
+// ========================================================
+// CHART HELPERS
+// ========================================================
+const CHARTS = {};
+const CX = {
+  acc:'#6c63ff', acc2:'#9d97ff', green:'#1fd490', red:'#ff4d6d',
+  yellow:'ffd166', ig:'#e1306c', fb:'#1877f2', yt:'#ff0000', tt:'#888',
+  grid:'rgba(255,255,255,0.04)', txt2:'#8888aa'
+};
+function destroyChart(id){ if(CHARTS[id]){CHARTS[id].destroy();delete CHARTS[id];} }
+const CHART_OPT = { responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}} };
+
+function lineChart(id,labels,data,color,fill=true){
+  destroyChart(id);
+  CHARTS[id]=new Chart(document.getElementById(id),{
+    type:'line',
+    data:{labels,datasets:[{data,borderColor:color,backgroundColor:fill?color.replace(')',',0.08)').replace('rgb','rgba'):'transparent',fill,tension:0.4,pointRadius:3,pointBackgroundColor:color,borderWidth:2}]},
+    options:{...CHART_OPT,scales:{y:{ticks:{color:CX.txt2,font:{size:10}},grid:{color:CX.grid},border:{display:false}},x:{ticks:{color:CX.txt2,font:{size:10}},grid:{display:false},border:{display:false}}}}
+  });
+}
+
+function barChart(id,labels,data,color,horizontal=false){
+  destroyChart(id);
+  CHARTS[id]=new Chart(document.getElementById(id),{
+    type:'bar',
+    data:{labels,datasets:[{data,backgroundColor:Array.isArray(color)?color:color,borderRadius:5}]},
+    options:{...CHART_OPT,indexAxis:horizontal?'y':'x',scales:{x:{ticks:{color:CX.txt2,font:{size:10}},grid:{color:horizontal?CX.grid:'transparent'},border:{display:false}},y:{ticks:{color:CX.txt2,font:{size:10}},grid:{color:horizontal?'transparent':CX.grid},border:{display:false}}}}
+  });
+}
+
+function doughnutChart(id,labels,data,colors){
+  destroyChart(id);
+  CHARTS[id]=new Chart(document.getElementById(id),{
+    type:'doughnut',
+    data:{labels,datasets:[{data,backgroundColor:colors,borderWidth:0,hoverOffset:6}]},
+    options:{...CHART_OPT,cutout:'65%'}
+  });
+}
+
+function multiLineChart(id,labels,datasets){
+  destroyChart(id);
+  CHARTS[id]=new Chart(document.getElementById(id),{
+    type:'line',
+    data:{labels,datasets},
+    options:{...CHART_OPT,scales:{y:{ticks:{color:CX.txt2,font:{size:10}},grid:{color:CX.grid},border:{display:false}},x:{ticks:{maxTicksLimit:6,color:CX.txt2,font:{size:10}},grid:{display:false},border:{display:false}}}}
+  });
+}
+
+function multiBarChart(id,labels,datasets){
+  destroyChart(id);
+  CHARTS[id]=new Chart(document.getElementById(id),{
+    type:'bar',
+    data:{labels,datasets:datasets.map(d=>({...d,borderRadius:4}))},
+    options:{...CHART_OPT,scales:{y:{ticks:{callback:v=>v>=1000?Math.round(v/1000)+'K':v,color:CX.txt2,font:{size:10}},grid:{color:CX.grid},border:{display:false}},x:{ticks:{color:CX.txt2,font:{size:10}},grid:{display:false},border:{display:false}}}}
+  });
+}
+</script>
+
+<script>
+// ========================================================
+// PAGE RENDERERS
+// ========================================================
+
+// ──────── OVERVIEW ────────
+function renderOverview(){
+  const d = MOCK.metrics.all;
+  const cards=[
+    {icon:'fa-heart',   c:'#e1306c', bg:'rgba(225,48,108,.14)', lbl:'Total Like',       val:d.likes,     delta:d.lkD},
+    {icon:'fa-comment', c:'#1877f2', bg:'rgba(24,119,242,.14)', lbl:'Komentar',          val:d.comments,  delta:d.cmD},
+    {icon:'fa-share',   c:'#1fd490', bg:'rgba(31,212,144,.14)', lbl:'Share',             val:d.shares,    delta:d.shD},
+    {icon:'fa-bookmark',c:'#ffd166', bg:'rgba(255,209,102,.14)',lbl:'Save',              val:d.saves,     delta:d.svD},
+    {icon:'fa-eye',     c:'#6c63ff', bg:'rgba(108,99,255,.14)', lbl:'Views',             val:d.views,     delta:d.vwD},
+    {icon:'fa-users',   c:'#1fd490', bg:'rgba(31,212,144,.14)', lbl:'Followers',         val:d.followers, delta:d.flD},
+    {icon:'fa-wifi',    c:'#ff4d6d', bg:'rgba(255,77,109,.14)', lbl:'Reach',             val:d.reach,     delta:d.rcD},
+    {icon:'fa-fire',    c:'#ff6b35', bg:'rgba(255,107,53,.14)', lbl:'Engagement Rate',   val:d.er,        delta:d.erD},
+  ];
+  document.getElementById('page-overview').innerHTML=`
+    <div class="section-hd">
+      <div><div class="section-title">Overview Performa</div><div class="section-sub">Data semua platform · Update terakhir: ${new Date().toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'})} WIB</div></div>
+    </div>
+    <div class="plat-filter">
+      <button class="plat-btn all active" onclick="filterMetrics('all',this)"><i class="fa-solid fa-layer-group"></i>Semua</button>
+      <button class="plat-btn ig" onclick="filterMetrics('instagram',this)"><i class="fa-brands fa-instagram"></i>Instagram</button>
+      <button class="plat-btn fb" onclick="filterMetrics('facebook',this)"><i class="fa-brands fa-facebook"></i>Facebook</button>
+      <button class="plat-btn tt" onclick="filterMetrics('tiktok',this)"><i class="fa-brands fa-tiktok"></i>TikTok</button>
+      <button class="plat-btn yt" onclick="filterMetrics('youtube',this)"><i class="fa-brands fa-youtube"></i>YouTube</button>
+    </div>
+    <div class="stat-grid" id="metrics-grid">
+      ${cards.map(c=>`
+        <div class="stat-card">
+          <div class="stat-icon" style="background:${c.bg};color:${c.c}"><i class="fa-solid ${c.icon}"></i></div>
+          <div class="stat-lbl">${c.lbl}</div>
+          <div class="stat-val metric-val" data-key="${c.lbl}">${c.val}</div>
+          <div class="stat-delta ${c.delta.startsWith('-')?'dn':'up'}"><i class="fa-solid ${c.delta.startsWith('-')?'fa-arrow-down':'fa-arrow-up'}"></i>${c.delta} vs minggu lalu</div>
+        </div>`).join('')}
+    </div>
+    <div class="grid-2" style="margin-bottom:18px">
+      <div class="card"><div class="card-hd"><div class="card-title"><i class="fa-solid fa-chart-line"></i>Tren Engagement 7 Hari</div></div><div class="chart-wrap" style="height:200px"><canvas id="engChart"></canvas></div></div>
+      <div class="card">
+        <div class="card-hd"><div class="card-title"><i class="fa-solid fa-chart-pie"></i>Distribusi per Platform</div></div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+          ${[['#e1306c','Instagram 38%'],['#888','TikTok 31%'],['#1877f2','Facebook 22%'],['#f00','YouTube 9%']].map(([c,l])=>`<span style="display:flex;align-items:center;gap:5px;font-size:11px;color:var(--txt2)"><span style="width:8px;height:8px;border-radius:2px;background:${c}"></span>${l}</span>`).join('')}
+        </div>
+        <div class="chart-wrap" style="height:160px"><canvas id="platChart"></canvas></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-hd"><div class="card-title"><i class="fa-solid fa-clock"></i>Heatmap Jam Posting Terbaik</div><span style="font-size:11px;color:var(--txt3)">Lebih terang = engagement lebih tinggi</span></div>
+      <div id="hmap"></div>
+      <div style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:11px;color:var(--txt3)">
+        <span>Rendah</span>
+        <div style="display:flex;gap:3px">${[.1,.25,.45,.65,.9].map(o=>`<div style="width:18px;height:10px;border-radius:2px;background:rgba(108,99,255,${o})"></div>`).join('')}</div>
+        <span>Tinggi</span>
+      </div>
+    </div>`;
+
+  setTimeout(()=>{
+    lineChart('engChart',['Sen','Sel','Rab','Kam','Jum','Sab','Min'],[5.2,5.6,5.1,6.0,6.4,7.1,6.8],'rgb(108,99,255)');
+    doughnutChart('platChart',['Instagram','Facebook','TikTok','YouTube'],[38,22,31,9],['#e1306c','#1877f2','#555','#f00']);
+    buildHeatmap();
+  },50);
+}
+
+function filterMetrics(plat, el){
+  document.querySelectorAll('.plat-btn').forEach(b=>b.classList.remove('active'));
+  el.classList.add('active');
+  const d = MOCK.metrics[plat]||MOCK.metrics.all;
+  const map={'Total Like':d.likes,'Komentar':d.comments,'Share':d.shares,'Save':d.saves,'Views':d.views,'Followers':d.followers,'Reach':d.reach,'Engagement Rate':d.er};
+  document.querySelectorAll('.metric-val').forEach(el2=>{
+    const k=el2.dataset.key; if(map[k]) el2.textContent=map[k];
+  });
+}
+
+function buildHeatmap(){
+  const wrap=document.getElementById('hmap'); if(!wrap) return;
+  const grid=document.createElement('div'); grid.className='hmap-grid';
+  MOCK.heatmap.forEach((v,h)=>{
+    const op=(0.07+v*0.93).toFixed(2);
+    const hot=v>0.7;
+    const cell=document.createElement('div'); cell.className='hmap-cell';
+    cell.style.background=`rgba(108,99,255,${op})`;
+    cell.innerHTML=`<span style="color:${hot?'#fff':'#9d97ff'};font-size:9px">${String(h).padStart(2,'0')}</span>`;
+    cell.title=`${h}:00 — ${Math.round(v*10)}/10`;
+    grid.appendChild(cell);
+  });
+  wrap.appendChild(grid);
+}
+
+// ──────── CONTENT ────────
+function renderContent(){
+  document.getElementById('page-content').innerHTML=`
+    <div class="section-hd">
+      <div><div class="section-title">Analisis Konten</div><div class="section-sub">Performa konten bulan ini di semua platform</div></div>
+      <select id="sort-sel" onchange="sortPostTable(this.value)" style="background:var(--bg3);border:1px solid var(--brd2);color:var(--txt);padding:8px 14px;border-radius:var(--rs);font-size:12px;outline:none;cursor:pointer">
+        <option value="score">ER Tertinggi</option>
+        <option value="views">Views Terbanyak</option>
+        <option value="likes">Likes Terbanyak</option>
+        <option value="saves">Save Terbanyak</option>
+        <option value="date">Terbaru</option>
+      </select>
+    </div>
+    <div class="card" style="margin-bottom:18px">
+      <div class="card-hd"><div class="card-title"><i class="fa-solid fa-trophy"></i>Top Konten Bulan Ini</div><span style="font-size:11px;color:var(--txt3)">${MOCK.posts.length} konten</span></div>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr>
+            <th>#</th><th>Judul Konten</th><th>Platform</th><th>Tipe</th>
+            <th onclick="sortPostTable('likes')">Like <i class="fa-solid fa-sort" style="opacity:.35"></i></th>
+            <th>Komen</th>
+            <th onclick="sortPostTable('shares')">Share <i class="fa-solid fa-sort" style="opacity:.35"></i></th>
+            <th onclick="sortPostTable('saves')">Save <i class="fa-solid fa-sort" style="opacity:.35"></i></th>
+            <th onclick="sortPostTable('views')">Views <i class="fa-solid fa-sort" style="opacity:.35"></i></th>
+            <th onclick="sortPostTable('score')">ER <i class="fa-solid fa-sort" style="opacity:.35"></i></th>
+          </tr></thead>
+          <tbody id="post-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="card"><div class="card-hd"><div class="card-title"><i class="fa-solid fa-tag"></i>Tema Terpopuler</div></div><div class="chart-wrap" style="height:200px"><canvas id="themeChart"></canvas></div></div>
+      <div class="card"><div class="card-hd"><div class="card-title"><i class="fa-solid fa-chart-bar"></i>Performa per Tipe</div></div><div class="chart-wrap" style="height:200px"><canvas id="typeChart"></canvas></div></div>
+    </div>`;
+  sortPostTable('score');
+  setTimeout(()=>{
+    barChart('themeChart',['Menulis','Motivasi','Tips','Tutorial','Quotes','BTS'],[8.9,8.1,7.4,6.8,6.5,5.9],CX.acc,true);
+    barChart('typeChart',['Reels','Carousel','Video','Foto','Stories'],[8.4,7.9,6.8,5.2,4.1],CX.green);
+  },50);
+}
+
+function sortPostTable(key){
+  const parse=v=>parseFloat(String(v).replace(/[KM%]/g,''))*(String(v).includes('M')?1e6:String(v).includes('K')?1000:1);
+  const sorted=[...MOCK.posts].sort((a,b)=>key==='date'?new Date(b.date)-new Date(a.date):parse(b[key])-parse(a[key]));
+  const ptag={instagram:'tag-ig',facebook:'tag-fb',tiktok:'tag-tt',youtube:'tag-yt'};
+  const pnm={instagram:'Instagram',facebook:'Facebook',tiktok:'TikTok',youtube:'YouTube'};
+  const tb=document.getElementById('post-tbody'); if(!tb) return;
+  tb.innerHTML=sorted.map((p,i)=>`<tr>
+    <td style="font-family:var(--font-m);color:var(--txt3);font-size:11px">${i+1}</td>
+    <td style="font-weight:500;color:var(--txt);max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.title}</td>
+    <td><span class="tag ${ptag[p.platform]}">${pnm[p.platform]}</span></td>
+    <td style="color:var(--txt3);font-size:11px">${p.type}</td>
+    <td>${p.likes}</td><td>${p.comments}</td><td>${p.shares}</td><td>${p.saves}</td><td>${p.views}</td>
+    <td><span class="er-val">${p.er}%</span></td>
+  </tr>`).join('');
+}
+
+// ──────── GROWTH ────────
+function renderGrowth(){
+  document.getElementById('page-growth').innerHTML=`
+    <div class="section-hd"><div><div class="section-title">Pertumbuhan Followers</div><div class="section-sub">Analisis pertumbuhan semua platform</div></div></div>
+    <div class="grid-4" style="margin-bottom:18px">
+      ${[['Total Followers','127.3K','+2.2% bulan ini',true],['Follower Baru','+2.8K','vs 2.1K bulan lalu',true],['Unfollow','-340','Lebih rendah',true],['Net Growth','+2.46K','Tren positif',true]].map(([l,v,d,u])=>`
+        <div class="stat-card"><div class="stat-lbl">${l}</div><div class="stat-val" style="font-size:22px">${v}</div><div class="stat-delta ${u?'up':'dn'}"><i class="fa-solid ${u?'fa-arrow-up':'fa-arrow-down'}"></i>${d}</div></div>`).join('')}
+    </div>
+    <div class="card" style="margin-bottom:18px">
+      <div class="card-hd"><div class="card-title"><i class="fa-solid fa-chart-area"></i>Pertumbuhan Follower 30 Hari</div></div>
+      <div class="chart-wrap" style="height:220px"><canvas id="growChart"></canvas></div>
+    </div>
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-hd"><div class="card-title"><i class="fa-solid fa-users"></i>Followers per Platform</div></div>
+        <div id="plat-list"></div>
+      </div>
+      <div class="card">
+        <div class="card-hd"><div class="card-title"><i class="fa-solid fa-chart-column"></i>Engagement Mingguan</div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            ${[['#e1306c','IG'],['#888','TT'],['#1877f2','FB'],['#f00','YT']].map(([c,l])=>`<span style="display:flex;align-items:center;gap:4px;font-size:10px;color:var(--txt2)"><span style="width:8px;height:3px;background:${c};border-radius:2px"></span>${l}</span>`).join('')}
+          </div>
+        </div>
+        <div class="chart-wrap" style="height:200px"><canvas id="weekChart"></canvas></div>
+      </div>
+    </div>`;
+
+  const pl=document.getElementById('plat-list');
+  MOCK.platforms.forEach(p=>{
+    pl.innerHTML+=`<div class="plat-row">
+      <div class="plat-ico" style="background:${p.bg};color:${p.color}"><i class="${p.icon}"></i></div>
+      <div class="plat-info-c">
+        <div class="plat-nm">${p.name}</div>
+        <div class="prog-bg"><div class="prog-bar" style="width:${p.pct}%;background:${p.color}"></div></div>
+      </div>
+      <div style="text-align:right;flex-shrink:0">
+        <div style="font-family:var(--font-d);font-size:14px;font-weight:700">${p.followers}</div>
+        <div style="font-size:11px;color:var(--txt3)">${p.pct}%</div>
+      </div>
+    </div>`;
+  });
+
+  setTimeout(()=>{
+    lineChart('growChart',Array.from({length:30},(_,i)=>i+1+''),MOCK.growth30,'rgb(31,212,144)');
+    multiBarChart('weekChart',['Minggu 1','Minggu 2','Minggu 3','Minggu 4'],[
+      {label:'Instagram',data:[28200,31400,26800,21800],backgroundColor:'#e1306c'},
+      {label:'TikTok',   data:[21000,24300,22100,24900],backgroundColor:'#666'},
+      {label:'Facebook', data:[14800,16200,15100,16200],backgroundColor:'#1877f2'},
+      {label:'YouTube',  data:[5200, 6100, 5800, 4700], backgroundColor:'#f00'},
+    ]);
+  },50);
+}
+
+// ──────── AI INSIGHTS ────────
+function renderAI(){
+  document.getElementById('page-ai').innerHTML=`
+    <div class="section-hd">
+      <div><div class="section-title">AI Insights & Rekomendasi</div><div class="section-sub">Analisis cerdas berbasis data performa KBM App ${CLAUDE_CONFIGURED||localStorage.getItem('smid_claude_key')?'· <span style="color:var(--green)">Claude API aktif ✓</span>':'· <span style="color:var(--yellow)">Mode lokal — <a href="#" onclick="goPage(\'settings\',document.querySelector(\'[data-page=settings]\'))">Aktifkan Claude API</a></span>'}</div></div>
+      <button class="btn-acc" onclick="regenInsights()"><i class="fa-solid fa-rotate-right" id="regen-ico"></i> Generate Insights</button>
+    </div>
+    <div class="insight-grid" id="insight-list"></div>
+    <div class="card" style="margin-bottom:18px">
+      <div class="card-hd">
+        <div class="card-title"><i class="fa-solid fa-chart-line"></i>Prediksi Pertumbuhan 30 Hari</div>
+        <div style="display:flex;gap:12px">
+          ${[['var(--yellow)','Prediksi'],['var(--green)','Optimistik'],['var(--red)','Konservatif']].map(([c,l])=>`<span style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--txt2)"><span style="width:10px;height:3px;background:${c};border-radius:2px"></span>${l}</span>`).join('')}
+        </div>
+      </div>
+      <div class="chart-wrap" style="height:220px"><canvas id="predChart"></canvas></div>
+    </div>
+    <div class="card">
+      <div class="card-hd"><div class="card-title"><i class="fa-solid fa-robot"></i>Tanya AI Dashboard</div><span style="font-size:11px;color:var(--txt3)">Powered by Claude AI</span></div>
+      <div class="chat-msgs" id="chat-msgs">
+        <div class="bubble ai">Halo! Saya AI analyst KBM App. Tanyakan apa saja tentang performa media sosial kamu. <i class="fa-solid fa-sparkles" style="color:var(--acc)"></i></div>
+      </div>
+      <div class="quick-btns">
+        ${['Konten terbaik?','Jam posting terbaik?','Analisis follower','Rekomendasi strategi','Mengapa engagement turun?'].map(q=>`<button class="qbtn" onclick="quickAsk('${q}')">${q}</button>`).join('')}
+      </div>
+      <div class="chat-row">
+        <input type="text" id="chat-inp" placeholder="Tanyakan tentang performa konten..." onkeydown="if(event.key==='Enter')sendChat()">
+        <button onclick="sendChat()"><i class="fa-solid fa-paper-plane"></i></button>
+      </div>
+    </div>`;
+
+  renderInsights();
+  const base=MOCK.growth30[MOCK.growth30.length-1];
+  const lbl=Array.from({length:30},(_,i)=>`+${i+1}d`);
+  const main=lbl.map((_,i)=>Math.round(base+i*80+(Math.random()*120)));
+  setTimeout(()=>{
+    multiLineChart('predChart',lbl,[
+      {label:'Prediksi',   data:main,  borderColor:'#ffd166',backgroundColor:'rgba(255,209,102,.06)',fill:true,tension:.4,pointRadius:0,borderWidth:2},
+      {label:'Optimistik', data:main.map(v=>Math.round(v*1.04)), borderColor:'#1fd490',backgroundColor:'transparent',tension:.4,pointRadius:0,borderWidth:1,borderDash:[5,4]},
+      {label:'Konservatif',data:main.map(v=>Math.round(v*.97)), borderColor:'#ff4d6d',backgroundColor:'transparent',tension:.4,pointRadius:0,borderWidth:1,borderDash:[5,4]},
+    ]);
+  },50);
+}
+
+function renderInsights(){
+  const list=document.getElementById('insight-list'); if(!list) return;
+  const tmap={i:'t-i',r:'t-r',p:'t-p',w:'t-w'};
+  const cmap={i:'var(--acc)',r:'var(--green)',p:'var(--yellow)',w:'var(--red)'};
+  list.innerHTML=MOCK.aiInsights.map(ins=>`
+    <div class="insight-item">
+      <div class="ins-ico ${tmap[ins.type]}"><i class="fa-solid ${ins.icon}"></i></div>
+      <div><div class="ins-type" style="color:${cmap[ins.type]}">${ins.lbl}</div><div class="ins-text">${ins.text}</div></div>
+    </div>`).join('');
+}
+
+function regenInsights(){
+  const ico=document.getElementById('regen-ico'); if(ico) ico.classList.add('spin');
+  setTimeout(()=>{ renderInsights(); if(ico) ico.classList.remove('spin'); },800);
+}
+
+async function sendChat(){
+  const inp=document.getElementById('chat-inp'); if(!inp) return;
+  const q=inp.value.trim(); if(!q) return;
+  addBubble(q,'user'); inp.value='';
+  const loader=addBubble('AI sedang menganalisis...','ai loading');
+  const ans=await askClaude(q);
+  loader.remove(); addBubble(ans,'ai');
+}
+
+function quickAsk(q){ const inp=document.getElementById('chat-inp'); if(inp){ inp.value=q; sendChat(); } }
+
+function addBubble(txt,cls){
+  const msgs=document.getElementById('chat-msgs'); if(!msgs) return document.createElement('div');
+  const d=document.createElement('div'); d.className='bubble '+cls; d.textContent=txt;
+  msgs.appendChild(d); msgs.scrollTop=msgs.scrollHeight; return d;
+}
+
+// ──────── REPORT ────────
+function renderReport(){
+  const rpts=[
+    {t:'Laporan Mingguan — Minggu 3 Mei 2025',d:'Ringkasan performa semua platform, 13–19 Mei 2025',ico:'fa-file-chart-column',dt:'19 Mei 2025',sz:'2.4 MB'},
+    {t:'Laporan Bulanan — April 2025',d:'Analisis lengkap performa konten dan pertumbuhan April',ico:'fa-file-lines',dt:'1 Mei 2025',sz:'5.8 MB'},
+    {t:'Laporan Top Content Q1 2025',d:'50 konten terbaik berdasarkan engagement Q1 2025',ico:'fa-trophy',dt:'3 Apr 2025',sz:'3.1 MB'},
+    {t:'Laporan Pertumbuhan Follower 2024',d:'Analisis tahunan pertumbuhan follower semua platform',ico:'fa-users',dt:'31 Des 2024',sz:'8.2 MB'},
+  ];
+  document.getElementById('page-report').innerHTML=`
+    <div class="section-hd">
+      <div><div class="section-title">Laporan</div><div class="section-sub">Export data ke PDF atau Excel</div></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button class="btn-acc" id="export-pdf-btn" onclick="exportPDF()"><i class="fa-solid fa-file-pdf"></i> Export PDF</button>
+        <button class="btn-acc" id="export-xl-btn" onclick="exportExcel()" style="background:var(--green)"><i class="fa-solid fa-file-excel"></i> Export Excel</button>
+      </div>
+    </div>
+    <div class="card" style="margin-bottom:18px;background:linear-gradient(135deg,rgba(108,99,255,.08),rgba(31,212,144,.05));border-color:rgba(108,99,255,.2)">
+      <div class="card-title" style="margin-bottom:12px"><i class="fa-solid fa-bolt"></i>Generate Laporan Sekarang</div>
+      <p style="font-size:13px;color:var(--txt2);margin-bottom:14px">Export seluruh data dashboard — metrik, konten, pertumbuhan, dan AI insights — ke PDF atau Excel.</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button class="btn-acc" onclick="exportPDF()"><i class="fa-solid fa-file-pdf"></i> Download PDF Lengkap</button>
+        <button onclick="exportExcel()" style="background:var(--bg3);color:var(--green);border:1px solid rgba(31,212,144,.3);padding:9px 18px;border-radius:var(--rs);font-size:13px;font-weight:600;display:flex;align-items:center;gap:7px;transition:all .2s"><i class="fa-solid fa-file-excel"></i> Download Excel</button>
+      </div>
+    </div>
+    <div style="font-family:var(--font-d);font-size:14px;font-weight:600;margin-bottom:12px;color:var(--txt2)">Riwayat Laporan</div>
+    ${rpts.map(r=>`
+      <div class="report-card">
+        <div class="rep-ico"><i class="fa-solid ${r.ico}"></i></div>
+        <div style="flex:1">
+          <div style="font-size:13px;font-weight:500;margin-bottom:4px">${r.t}</div>
+          <div style="font-size:12px;color:var(--txt3);margin-bottom:8px">${r.d}</div>
+          <div style="display:flex;gap:14px;font-size:11px;color:var(--txt3)">
+            <span><i class="fa-solid fa-calendar" style="margin-right:4px"></i>${r.dt}</span>
+            <span><i class="fa-solid fa-file" style="margin-right:4px"></i>${r.sz}</span>
+          </div>
+        </div>
+        <i class="fa-solid fa-download" style="color:var(--txt3);font-size:16px;align-self:center"></i>
+      </div>`).join('')}`;
+}
+
+// ──────── SETTINGS ────────
+function renderSettings(){
+  const sess = currentUser || getSession() || {};
+  const claudeKey = localStorage.getItem('smid_claude_key')||'';
+  const igToken   = localStorage.getItem('smid_ig_token')||'';
+  const fbToken   = localStorage.getItem('smid_fb_token')||'';
+  const ytKey     = localStorage.getItem('smid_yt_key')||'';
+
+  document.getElementById('page-settings').innerHTML=`
+    <div class="section-hd"><div class="section-title">Pengaturan</div></div>
+
+    <!-- PROFIL -->
+    <div class="card" style="margin-bottom:18px">
+      <div class="card-hd"><div class="card-title"><i class="fa-solid fa-user"></i>Profil Akun</div></div>
+      <div style="display:flex;align-items:center;gap:16px;margin-bottom:20px">
+        <div class="avatar lg" id="prof-av">${(sess.name||'?').split(' ').map(n=>n[0]).join('').toUpperCase().slice(0,2)}</div>
+        <div>
+          <div style="font-size:15px;font-weight:600">${sess.name||'—'}</div>
+          <div style="font-size:12px;color:var(--txt3)">${sess.email||'—'}</div>
+          <span class="role-badge badge-sm role-${sess.role||'viewer'}" style="margin-top:4px;display:inline-block">${sess.role||'viewer'}</span>
+        </div>
+      </div>
+      <div class="fg"><label style="font-size:11px;color:var(--txt2);text-transform:uppercase;letter-spacing:.4px;display:block;margin-bottom:6px">Nama Lengkap</label><div class="iw"><i class="fa-solid fa-user"></i><input type="text" id="s-name" value="${sess.name||''}"></div></div>
+      <div class="fg"><label style="font-size:11px;color:var(--txt2);text-transform:uppercase;letter-spacing:.4px;display:block;margin-bottom:6px">Email</label><div class="iw"><i class="fa-solid fa-envelope"></i><input type="email" id="s-email" value="${sess.email||''}" readonly style="opacity:.5"></div></div>
+      <div class="fg"><label style="font-size:11px;color:var(--txt2);text-transform:uppercase;letter-spacing:.4px;display:block;margin-bottom:6px">Password Baru</label><div class="iw"><i class="fa-solid fa-lock"></i><input type="password" id="s-pass" placeholder="Kosongkan jika tidak diubah"><button type="button" class="eye-btn" onclick="toggleEye('s-pass','eye3')"><i id="eye3" class="fa-solid fa-eye"></i></button></div></div>
+      <button class="btn-acc" onclick="saveProfile()"><i class="fa-solid fa-floppy-disk"></i> Simpan Profil</button>
+    </div>
+
+    <!-- KONFIGURASI API -->
+    <div class="card" style="margin-bottom:18px">
+      <div class="card-hd"><div class="card-title"><i class="fa-solid fa-key"></i>Konfigurasi API</div></div>
+
+      <!-- Claude AI -->
+      <div class="settings-row">
+        <div class="s-lbl">
+          Claude AI API Key
+          <small>Dapatkan dari <a href="https://console.anthropic.com/api-keys" target="_blank" style="color:var(--acc)">console.anthropic.com</a></small>
+        </div>
+        <span class="api-status ${claudeKey?'ok':'fail'}">${claudeKey?'✓ Aktif':'✗ Belum diset'}</span>
+      </div>
+      <div class="api-key-row" style="margin-bottom:16px">
+        <input type="password" id="inp-claude" value="${claudeKey}" placeholder="sk-ant-api03-...">
+        <button onclick="saveKey('smid_claude_key','inp-claude','step-claude')">Simpan</button>
+      </div>
+
+      <!-- Instagram -->
+      <div class="settings-row">
+        <div class="s-lbl">Instagram Access Token<small>Instagram Basic Display API · <a href="https://developers.facebook.com/apps/" target="_blank" style="color:var(--acc)">Facebook Developers</a></small></div>
+        <span class="api-status ${igToken?'ok':'fail'}">${igToken?'✓ Aktif':'✗ Belum diset'}</span>
+      </div>
+      <div class="api-key-row">
+        <input type="password" id="inp-ig" value="${igToken}" placeholder="IGQVJXYjFi...">
+        <button onclick="saveKey('smid_ig_token','inp-ig','step-social')">Simpan</button>
+      </div>
+      <div class="api-key-row" style="margin-top:6px;margin-bottom:16px">
+        <input type="text" id="inp-ig-uid" value="${localStorage.getItem('smid_ig_userid')||''}" placeholder="Instagram User ID (angka)">
+        <button onclick="saveKey('smid_ig_userid','inp-ig-uid')">Simpan UID</button>
+      </div>
+
+      <!-- Facebook -->
+      <div class="settings-row">
+        <div class="s-lbl">Facebook Page Access Token<small>Meta Graph API · <a href="https://developers.facebook.com/apps/" target="_blank" style="color:var(--acc)">Facebook Developers</a></small></div>
+        <span class="api-status ${fbToken?'ok':'fail'}">${fbToken?'✓ Aktif':'✗ Belum diset'}</span>
+      </div>
+      <div class="api-key-row" style="margin-bottom:16px">
+        <input type="password" id="inp-fb" value="${fbToken}" placeholder="EAABsbCS...">
+        <button onclick="saveKey('smid_fb_token','inp-fb','step-social')">Simpan</button>
+      </div>
+
+      <!-- YouTube -->
+      <div class="settings-row">
+        <div class="s-lbl">YouTube Data API Key<small>Google Cloud Console · <a href="https://console.cloud.google.com/" target="_blank" style="color:var(--acc)">console.cloud.google.com</a></small></div>
+        <span class="api-status ${ytKey?'ok':'fail'}">${ytKey?'✓ Aktif':'✗ Belum diset'}</span>
+      </div>
+      <div class="api-key-row">
+        <input type="password" id="inp-yt" value="${ytKey}" placeholder="AIzaSy...">
+        <button onclick="saveKey('smid_yt_key','inp-yt','step-social')">Simpan</button>
+      </div>
+    </div>
+
+    <!-- CARA SETUP FIREBASE -->
+    <div class="card" style="margin-bottom:18px">
+      <div class="card-hd"><div class="card-title"><i class="fa-solid fa-database"></i>Cara Setup Firebase (Auth & Database)</div></div>
+      <div style="margin-bottom:12px">
+        <span class="api-status ${FIREBASE_CONFIGURED?'ok':'warn'}" style="margin-bottom:8px">${FIREBASE_CONFIGURED?'✓ Firebase terkonfigurasi':'⚠ Firebase belum dikonfigurasi — login pakai localStorage'}</span>
+      </div>
+      <div class="conn-step">
+        <div class="step-num">1</div>
+        <div class="step-body"><div class="step-title">Buat project Firebase</div><div class="step-desc">Buka <a href="https://console.firebase.google.com" target="_blank" style="color:var(--acc)">console.firebase.google.com</a> → New Project → beri nama</div></div>
+      </div>
+      <div class="conn-step">
+        <div class="step-num">2</div>
+        <div class="step-body"><div class="step-title">Aktifkan Authentication</div><div class="step-desc">Authentication → Sign-in method → aktifkan <b>Email/Password</b> dan <b>Google</b></div></div>
+      </div>
+      <div class="conn-step">
+        <div class="step-num">3</div>
+        <div class="step-body"><div class="step-title">Aktifkan Firestore Database</div><div class="step-desc">Firestore Database → Create database → pilih mode <b>production</b></div></div>
+      </div>
+      <div class="conn-step">
+        <div class="step-num">4</div>
+        <div class="step-body"><div class="step-title">Copy config ke file HTML</div><div class="step-desc">Project Settings → Your apps → Web (<code>&lt;/&gt;</code>) → copy <code>firebaseConfig</code> → paste ke variabel <code>APP_CONFIG.firebase</code> di bagian atas file HTML</div></div>
+      </div>
+      <div class="conn-step">
+        <div class="step-num">5</div>
+        <div class="step-body"><div class="step-title">Set Firestore Rules</div><div class="step-desc">Firestore → Rules → paste:<br><code>rules_version='2'; service cloud.firestore { match /databases/{database}/documents { match /users/{userId} { allow read,write: if request.auth!=null&&request.auth.uid==userId; } } }</code></div></div>
+      </div>
+    </div>
+
+    <!-- NOTIFIKASI -->
+    <div class="card" style="margin-bottom:18px">
+      <div class="card-hd"><div class="card-title"><i class="fa-solid fa-bell"></i>Notifikasi</div></div>
+      ${[['Email laporan mingguan','Kirim ringkasan ke email setiap Senin 08.00',true],['Alert konten viral','Notif jika engagement naik >50% dalam 2 jam',true],['Reminder jam posting','30 menit sebelum jam terbaik posting',true],['Laporan bulanan otomatis','Generate dan kirim laporan di awal bulan',false]].map(([l,d,c])=>`
+        <div class="settings-row">
+          <div class="s-lbl">${l}<small>${d}</small></div>
+          <label class="toggle-wrap"><input type="checkbox" ${c?'checked':''}><span class="tog-slider"></span></label>
+        </div>`).join('')}
+    </div>`;
+}
+
+function saveKey(storKey, inputId, stepId){
+  const val = document.getElementById(inputId).value.trim();
+  localStorage.setItem(storKey, val);
+  // Update APP_CONFIG
+  if(storKey==='smid_claude_key') APP_CONFIG.claudeApiKey=val;
+  if(storKey==='smid_ig_token')   APP_CONFIG.social.instagramToken=val;
+  if(storKey==='smid_fb_token')   APP_CONFIG.social.facebookToken=val;
+  if(storKey==='smid_yt_key')     APP_CONFIG.social.youtubeApiKey=val;
+  if(storKey==='smid_ig_userid')  APP_CONFIG.social.instagramUserId=val;
+  // Refresh settings page
+  const pg=document.getElementById('page-settings'); if(pg){ delete pg.dataset.rendered; pg.innerHTML=''; renderSettings(); }
+  checkSetupStatus();
+  // Re-render AI page to update status
+  const ai=document.getElementById('page-ai'); if(ai&&ai.classList.contains('active')){ delete ai.dataset.rendered; ai.innerHTML=''; renderAI(); }
+}
+
+function saveProfile(){
+  const name = document.getElementById('s-name').value.trim();
+  const pass  = document.getElementById('s-pass').value;
+  if(!name){ alert('Nama tidak boleh kosong'); return; }
+  if(pass){
+    const e = validPass(pass); if(e){ alert(e); return; }
+    // Update in localStorage users
+    const users=getLocalUsers();
+    const sess=getSession();
+    if(sess){
+      const i=users.findIndex(u=>u.email===sess.email);
+      if(i!==-1){ users[i].password=pass; users[i].name=name; saveLocalUsers(users); }
+    }
+  }
+  // Update session
+  const sess=getSession();
+  if(sess){ sess.name=name; sessionStorage.setItem(SESS_LS,JSON.stringify(sess)); if(localStorage.getItem(SESS_LS)) localStorage.setItem(SESS_LS,JSON.stringify(sess)); }
+  currentUser = {...(currentUser||{}), name};
+  const init=name.split(' ').map(n=>n[0]).join('').toUpperCase().slice(0,2);
+  document.getElementById('sb-av').textContent=init;
+  document.getElementById('tb-av').textContent=init;
+  document.getElementById('sb-name').textContent=name;
+  const pg=document.getElementById('page-settings'); if(pg){ delete pg.dataset.rendered; pg.innerHTML=''; renderSettings(); }
+  alert('Profil berhasil disimpan!');
+}
+</script>
+
+<script>
+// ========================================================
+// INIT
+// ========================================================
+document.addEventListener('DOMContentLoaded', function(){
+  initLocalUsers();
+  renderDemoAccounts();
+
+  // Check existing session
+  const sess = getSession();
+  if(sess){
+    document.getElementById('login-page').style.display='none';
+    enterDashboard(sess);
+  }
+
+  // Init Firebase if configured
+  if(FIREBASE_CONFIGURED){
+    import('https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js').then(({initializeApp})=>{
+      fbApp = initializeApp(APP_CONFIG.firebase);
+      import('https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js').then(({getAuth})=>{
+        fbAuth = getAuth(fbApp);
+      });
+      import('https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js').then(({getFirestore})=>{
+        fbDb = getFirestore(fbApp);
+      });
+    }).catch(e=>console.warn('Firebase load error:',e));
+  }
+
+  document.getElementById('cur-date').textContent = new Date().toLocaleDateString('id-ID',{weekday:'short',year:'numeric',month:'short',day:'numeric'});
+
+  document.addEventListener('keydown',function(e){
+    if(e.key==='Escape'){
+      document.querySelectorAll('.modal-backdrop').forEach(m=>m.classList.remove('open'));
+      document.getElementById('notif-panel').classList.remove('open');
+    }
+  });
+});
+</script>
+
+</body>
+</html>
